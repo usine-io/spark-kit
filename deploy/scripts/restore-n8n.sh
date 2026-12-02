@@ -20,7 +20,7 @@
 #   5. `docker compose up -d n8n` avec le compose.yml EN PLACE : c'est a l'operateur d'avoir remis
 #      le compose entier du lot precedent avant (le script affiche l'image qu'il va demarrer) ;
 #   6. attente de /healthz/readiness (jusqu'a 180 s), nombre de migrations affiche et compare.
-# Les autres bases (nocodb) et volumes ne sont pas touches. Le site doit etre en maintenance
+# Les autres bases (spark) et volumes ne sont pas touches. Le site doit etre en maintenance
 # (drapeaux MAINTENANCE, voir UPGRADES.md) : toute ecriture faite dans n8n depuis le jeu est perdue.
 # Sortie 0 si tout passe, 2 sinon (ligne ERREUR, alerte comme backup.sh).
 set -euo pipefail

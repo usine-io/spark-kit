@@ -15,11 +15,11 @@ SPARK_ROOT=/opt/spark     # Linux (INSTALL-LINUX.md), dans le shell de l'utilisa
 
 ## Installer les skills
 
-Les skills donnent a l'agent la doc de reference et le CLI `nocodb.sh` (seul canal d'acces stable a NocoDB pour l'agent). Elles sont embarquees dans le repo templates :
+Les skills donnent a l'agent la doc de reference. Elles sont embarquees dans le repo templates :
 
 ```bash
 cd "$SPARK_ROOT/templates/skills"
-cp -R nocodb spark-* ~/.claude/skills/
+cp -R spark-* ~/.claude/skills/
 ```
 
 > Les skills s'installent dans `~/.claude/skills/` et sont disponibles dans toutes les sessions Claude Code. A faire une seule fois par poste.
@@ -32,7 +32,7 @@ Les 7 skills n8n (`n8n-workflow-patterns`, `n8n-node-configuration`, etc.) sont 
 
 Le MCP n8n est lance **a la demande** par Claude Code (via `docker run`, pas dans le compose — ca economise ~512 Mo de RAM permanente). Le script de connexion est fourni par le kit ; il reste a configurer Claude Code.
 
-Pour NocoDB, **pas de MCP** : l'agent passe par le CLI `nocodb.sh` de la skill `nocodb` (API v3, PAT). Raison : aucun package MCP NocoDB n'est aujourd'hui compatible avec les versions recentes de NocoDB (2026.04.5+) — cf. INC-02. La doc se tient au canal qui fonctionne maintenant.
+Pour la base metier `spark`, **pas de MCP** : l'agent passe par des workflows n8n (credentials Postgres `app_rw` ou `app_ro`) et jamais par un acces direct a Postgres.
 
 ### Le script wrapper vient du kit
 
@@ -68,25 +68,9 @@ Au demarrage d'une session Claude Code dans ce repo, le MCP n8n apparait automat
 
 ---
 
-## CLI NocoDB
+## Base metier
 
-NocoDB est accessible via le CLI `nocodb.sh` de la skill (installe ci-dessus).
-
-Utilisation type (a partager avec l'agent au demarrage d'une session) :
-
-```bash
-set -a; source infra/.env; set +a
-export NOCODB_TOKEN="$NOCODB_API_TOKEN"
-export NOCODB_URL="http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}"
-export NOCODB_HOST_HEADER="${SPARK_PREFIX}-db.${SPARK_DOMAIN}"
-bash ~/.claude/skills/nocodb/scripts/nocodb.sh workspace:list
-# … table:list, field:create, record:list, etc.
-unset NOCODB_TOKEN NOCODB_API_TOKEN
-```
-
-Le CLI cible `/api/v3/...` avec le header `xc-token`, lit le token via env, ne l'expose jamais en sortie.
-
-> **Pourquoi localhost et pas l'URL publique ?** Si Cloudflare Access est en place, l'URL publique renvoie un 302 vers le login CF. En passant par `127.0.0.1` avec le `Host` header, on reste en local sans traverser CF.
+La base `spark` se lit et s'ecrit **depuis n8n** : une credential Postgres `app_rw` (ecriture) ou `app_ro` (lecture seule) dans n8n > Credentials, hote `postgres`, port `5432`, base `spark`. Les mots de passe sont ceux du `.env` (`APP_RW_PASSWORD`, `APP_RO_PASSWORD`) ; on les saisit dans n8n, on ne les affiche pas. Ni `app_rw` ni `app_ro` ne creent de table : le schema se modifie avec `spark_owner` (voir [`SECURITY.md`](SECURITY.md) §2.3). Les tables creees par `spark_owner` sont lisibles par `app_ro` et modifiables par `app_rw` sans GRANT manuel.
 
 ---
 
@@ -95,14 +79,12 @@ Le CLI cible `/api/v3/...` avec le header `xc-token`, lit le token via env, ne l
 | Outil | Type | Ce qu'il fait | Ou il vit |
 |-------|------|---------------|-----------|
 | [`n8n-mcp`](https://github.com/czlonkowski/n8n-mcp) | MCP server | Lire/ecrire workflows, activer, executer | infra/scripts/mcp-n8n.sh (lance a la demande via `docker run`) |
-| `nocodb.sh` (skill `nocodb`) | CLI v3 | Lire/ecrire records, schema, tables via API v3 | ~/.claude/skills/nocodb/scripts/ |
 | `n8n-*` skills (x7) | Reference | Config nodes, patterns workflow, expressions, code JS/Python, validation | fournies par le MCP n8n |
-| `nocodb` skill | Reference | API v3 complete, filtres `where`, CLI bash | ~/.claude/skills/nocodb/ |
 | `CLAUDE.md` | Guide agent | Vocabulaire, principes, conventions | racine du repo |
 
 **Regles** :
 - n8n : utiliser le MCP pour agir sur les instances live ; ne jamais `curl` quand le MCP peut le faire.
-- NocoDB : utiliser le CLI `nocodb.sh` de la skill ; jamais de curl ad-hoc, jamais d'acces direct via `docker exec psql` ou lecture brute de `.env`.
+- Base `spark` : passer par un workflow n8n et une credential `app_rw` / `app_ro` ; jamais de lecture brute du `.env`, jamais le superutilisateur `postgres` pour une application.
 - Skills : pour comprendre la syntaxe et les patterns en amont de l'action.
 
 ---
@@ -125,7 +107,7 @@ Claude Code ouvre le navigateur pour le login Anthropic. Une fois connecte, quit
 
 ## Smoke test
 
-Le smoke test est un test de plomberie automatise : il verifie que **n8n et NocoDB se parlent dans les deux sens** a travers la stack qu'on vient d'installer. Concretement, Claude Code va creer deux tables temporaires dans NocoDB, deux workflows dans n8n, envoyer un "ping" et verifier qu'un "echo" revient. Ca valide 3 routes : ecriture (n8n → NocoDB), chainage (n8n → n8n), lecture (n8n → NocoDB). Si les 3 passent, la stack est operationnelle. Le tout prend ~5 minutes et se nettoie ensuite.
+Le smoke test est un test de plomberie : il verifie que **n8n et Postgres se parlent** a travers la stack qu'on vient d'installer. Concretement, n8n insere une ligne dans une table temporaire de la base `spark` avec la credential `app_rw`, puis la relit. Le tout prend quelques minutes et se nettoie ensuite. (Le scenario du depot `templates/crash-test/` est encore ecrit pour l'ancien parcours : son adaptation fait partie des lots a venir, voir `ROADMAP.md`.)
 
 Copier le briefing agent depuis le repo templates, puis ouvrir Claude Code :
 
@@ -143,9 +125,9 @@ Premier prompt a coller :
 Nouveau site Spark, la plomberie est posee (infra/, tunnel, containers up).
 Avant de builder quoi que ce soit :
 1. Lis templates/GETTING-STARTED.md et templates/CLAUDE.md — c'est ta reference.
-2. Verifie ton outillage : skills installes, MCP n8n connecte, CLI NocoDB fonctionnel.
-3. Lance le smoke test dans templates/crash-test/ pour valider la liaison n8n ↔ NocoDB.
+2. Verifie ton outillage : skills installes, MCP n8n connecte, credentials Postgres `app_rw` et `app_ro` creees dans n8n.
+3. Lance le smoke test n8n → Postgres (insertion puis relecture avec `app_rw`).
 Rapport a chaque etape.
 ```
 
-Le smoke test verifie la liaison n8n ↔ NocoDB (ecriture, chainage workflow, lecture). S'il passe, la stack est operationnelle et l'agent est pret a builder. Detail du test : [`templates/crash-test/README.md`](https://github.com/spark-kit/templates/blob/main/crash-test/README.md).
+S'il passe, la stack est operationnelle et l'agent est pret a builder.

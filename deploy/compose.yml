@@ -13,7 +13,7 @@
 # Profils (COMPOSE_PROFILES dans .env, ou `docker compose --profile <nom>`) :
 #   tunnel   cloudflared en conteneur (defaut des guides a l'etape 4 ; sans lui, rien n'est expose)
 #   runners  task runner n8n externe (sidecar), AVEC l'override compose.runners.yml
-# Sans profil, `docker compose up -d` demarre postgres, n8n, nocodb et caddy, rien d'autre.
+# Sans profil, `docker compose up -d` demarre postgres, n8n et caddy, rien d'autre.
 name: spark
 
 # Journaux des conteneurs bornes : un service bavard ne remplit pas le disque.
@@ -43,7 +43,9 @@ services:
       # Lus par init-db.sh au PREMIER demarrage seulement (volume vide).
       # Changer un mot de passe ensuite = ALTER USER ... PASSWORD, puis mettre le .env a jour.
       N8N_DB_PASSWORD: ${N8N_DB_PASSWORD}
-      NOCODB_DB_PASSWORD: ${NOCODB_DB_PASSWORD}
+      SPARK_OWNER_PASSWORD: ${SPARK_OWNER_PASSWORD}
+      APP_RW_PASSWORD: ${APP_RW_PASSWORD}
+      APP_RO_PASSWORD: ${APP_RO_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./config/postgres/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
@@ -164,29 +166,6 @@ services:
       N8N_RUNNERS_TASK_TIMEOUT: "300"
       GENERIC_TIMEZONE: ${SPARK_TZ:-Europe/Paris}
 
-  nocodb:
-    image: nocodb/nocodb:2026.04.5@sha256:4498ea3612227f43842468033e27661ff3db4775a5cbc40399695198329ee2b2
-    <<: *logging
-    restart: unless-stopped
-    mem_limit: ${NOCODB_MEM_LIMIT:-900m}
-    networks: [spark]
-    depends_on:
-      postgres: { condition: service_healthy }
-    environment:
-      # NC_DB_JSON (objet) et non NC_DB (URL) : un mot de passe avec caracteres speciaux
-      # ferait boucler le service.
-      NC_DB_JSON: '{"client":"pg","connection":{"host":"postgres","port":5432,"user":"nocodb","password":"${NOCODB_DB_PASSWORD}","database":"nocodb"}}'
-      NC_AUTH_JWT_SECRET: ${NC_AUTH_JWT_SECRET}
-      NC_PUBLIC_URL: https://${SPARK_PREFIX}-db.${SPARK_DOMAIN}
-    volumes:
-      - nocodb_data:/usr/app/data
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 90s
-
   caddy:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     <<: *logging
@@ -213,7 +192,6 @@ services:
       - caddy_logs:/var/log/caddy
     depends_on:
       - n8n
-      - nocodb
     healthcheck:
       # Sonde un vhost reel, avec Host, et le CORPS de la reponse : un Host inconnu rend 404 depuis
       # ce lot, mais un 200 seul ne prouverait pas le routage. Caddy est donc « unhealthy » tant
@@ -267,7 +245,6 @@ services:
 volumes:
   postgres_data:
   n8n_data:
-  nocodb_data:
   caddy_data:
   caddy_config:
   caddy_logs:

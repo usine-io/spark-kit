@@ -62,7 +62,7 @@ render() {
   printf '# Genere par tunnel-config.sh (%s) depuis infra/.env : ne pas editer, relancer le script.\n' "$mode"
   printf 'tunnel: %s\ncredentials-file: %s\n' "$SPARK_TUNNEL_ID" "$credentials"
   printf 'no-autoupdate: true\n\ningress:\n'
-  for h in "${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}" "${SPARK_PREFIX}-app.${SPARK_DOMAIN}" "${SPARK_PREFIX}-db.${SPARK_DOMAIN}"; do
+  for h in "${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}" "${SPARK_PREFIX}-app.${SPARK_DOMAIN}"; do
     printf '  - hostname: %s\n    service: %s\n' "$h" "$service"
   done
   # shellcheck disable=SC2086

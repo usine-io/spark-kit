@@ -45,8 +45,8 @@
 
 # En-tetes de securite (valeurs de reference : SECURITY.md §2.2). HSTS sans `preload` : il engage
 # tout le domaine de facon quasi irreversible. Les suppressions (-X-Powered-By, -Server, -Via)
-# different le bloc entier : les valeurs ecrasent donc celles de l'application derriere (NocoDB
-# envoie X-Powered-By: Express, par exemple). `-Via` retire le `Via: 1.1 Caddy` que reverse_proxy
+# different le bloc entier : les valeurs ecrasent donc celles de l'application derriere (n8n ou une
+# application de site peuvent envoyer X-Powered-By: Express, par exemple). `-Via` retire le `Via: 1.1 Caddy` que reverse_proxy
 # ajoute a chaque reponse (meme empreinte que `Server`). Un bloc differe n'est PAS applique a une
 # reponse d'erreur (404 de file_server, 502 sans amont) : `erreurs` l'importe une seconde fois.
 (entetes) {
@@ -112,19 +112,6 @@ http://{$SPARK_PREFIX}-app.{$SPARK_DOMAIN} {
 	}
 	handle {
 		import proxy_n8n
-	}
-}
-
-http://{$SPARK_PREFIX}-db.{$SPARK_DOMAIN} {
-	import maintenance
-	import securite
-	header >X-Frame-Options "DENY"
-	# CORS (SECURITY.md §2.3) : NocoDB repond `Access-Control-Allow-Origin: *` ; seul le front du
-	# site (-app) peut l'appeler depuis un navigateur. `>` = ecrire apres la reponse de NocoDB.
-	header >Access-Control-Allow-Origin "https://{$SPARK_PREFIX}-app.{$SPARK_DOMAIN}"
-	header >Vary "Origin"
-	reverse_proxy nocodb:8080 {
-		header_up X-Forwarded-Proto https
 	}
 }
 

@@ -27,13 +27,12 @@ Spark vous permet de creer des prototypes a plusieurs etages :
   │  n8n       pont controle entre les   │
   │            logiciels existants       │
   │     ↕                                │
-  │  NocoDB    tables de travail,        │
-  │            ecrans metier,            │
+  │  Postgres  base metier « spark » :   │
   │            donnees qui n'existaient  │
   │            nulle part avant          │
   │     ↕                                │
-  │  Equipes   utilisent NocoDB          │
-  │            comme outil quotidien     │
+  │  Equipes   utilisent les apps et     │
+  │            ecrans construits         │
   └──────────────────────────────────────┘
 ```
 
@@ -55,7 +54,7 @@ Spark se lit comme **3 briques empilables** : une solution technique qui tourne 
 4. Ouvrir le tunnel      cloudflared + DNS Cloudflare      ~10 min
 5. Installer Claude Code npm install + CLAUDE.md            ~5 min
    ─────────────────────────────────────────────────────
-   → n8n, NocoDB et Claude Code operationnels en HTTPS
+   → n8n, Postgres et Claude Code operationnels en HTTPS
 ```
 
 ### Briques 2 & 3 — pour passer en production (optionnelles)
@@ -72,9 +71,8 @@ Spark se lit comme **3 briques empilables** : une solution technique qui tourne 
 | Parcours | Guide | Pour quoi | Contenu |
 |----------|-------|-----------|---------|
 | **A — Bac a sable** | **[INSTALL.md](INSTALL.md)** | Mac Mini (macOS + Colima) : prototyper, former, tester. Docker tourne dans une VM : latence elevee, s'effondre sous charge. | Homebrew, Colima, LaunchAgents, etapes 1→4, depannage |
-| A' — Bac a sable sans NocoDB | [INSTALL-SANS-NOCODB.md](INSTALL-SANS-NOCODB.md) | Meme Mac, stack Postgres + n8n + Caddy (+ tunnel), NocoDB coupe par l'override `deploy/compose.sans-nocodb.yml`. | Variante du parcours A, reactivable |
 | **B — Production** | **[INSTALL-LINUX.md](INSTALL-LINUX.md)** | Serveur Linux / VPS (Debian 12+, Ubuntu 22.04+) : Docker natif, systemd, sauvegardes planifiees et testees. | Docker CE, systemd, sauvegarde + test de restauration, etapes 1→7, depannage |
-| — | **[CLAUDE-CODE.md](CLAUDE-CODE.md)** | Tous | Configurer Claude Code (skills, MCP n8n, CLI NocoDB, smoke test) |
+| — | **[CLAUDE-CODE.md](CLAUDE-CODE.md)** | Tous | Configurer Claude Code (skills, MCP n8n, smoke test) |
 
 > Les deux parcours copient les **memes fichiers** depuis [`deploy/`](deploy/) (compose, Caddyfile, init Postgres, gabarit `.env`, scripts) : une seule source, deux facons de l'heberger. La suite (CLAUDE-CODE.md) est commune.
 
@@ -85,8 +83,7 @@ Spark se lit comme **3 briques empilables** : une solution technique qui tourne 
 | Composant | Role | Pourquoi celui-la |
 |-----------|------|-------------------|
 | **n8n** 2.49.6 | Orchestration, workflows, connexion entre logiciels | Open source, 400+ connecteurs, code quand il faut ; task runner interne (sidecar en option) |
-| **NocoDB** | Base de donnees visuelle (comme Airtable, en local) | Les non-devs peuvent creer des vues et des formulaires |
-| **PostgreSQL 16** | Base relationnelle (n8n + NocoDB, users separes) | Un seul backup couvre tout |
+| **PostgreSQL 16** | Base relationnelle : base `n8n` et base metier `spark` (roles separes : `spark_owner` DDL, `app_rw` lecture-ecriture, `app_ro` lecture seule) | Un seul backup couvre tout ; les applications n'ont jamais le droit de modifier le schema |
 | **Caddy** 2.11 | Reverse proxy, serveur de fichiers, en-tetes de securite, journal d'acces, page de maintenance | Route le trafic, sert les apps metier statiques, `404` a tout `Host` inconnu |
 | **Cloudflare Tunnel** (`cloudflared` en conteneur) | Acces HTTPS distant | TLS gere par Cloudflare, zero cert a gerer, zero port ouvert ; le connecteur tourne dans le compose, fige par tag + digest |
 | **Claude Code** | Moteur de developpement | Construit les workflows, schemas, pages et scripts directement sur le serveur |
@@ -105,8 +102,8 @@ Spark implique 4 roles. Dans une petite structure, une seule personne peut cumul
 |------|--------------|-----------------|
 | **Admin / infra** | Installe le serveur, Docker, le tunnel. Gere le `.env` et les sauvegardes. | Terminal, `docker compose`, `deploy/` du kit, `infra/` du site |
 | **Gestionnaire de credentials** | Configure les connexions aux logiciels metier (API keys, OAuth2) dans le coffre-fort n8n. | `<prefix>-n8n.<domain>` > Settings > Credentials |
-| **Builder** | Concoit et construit les POCs avec Claude Code : tables, workflows, pages HTML. | Claude Code + MCP, n8n, NocoDB, repo Git |
-| **Utilisateur final** | Utilise les outils construits : formulaires, dashboards, vues NocoDB. | `<prefix>-app.<domain>` et `<prefix>-db.<domain>` uniquement |
+| **Builder** | Concoit et construit les POCs avec Claude Code : tables, workflows, pages HTML. | Claude Code + MCP, n8n, Postgres (`spark_owner`), repo Git |
+| **Utilisateur final** | Utilise les outils construits : formulaires, dashboards, ecrans metier. | `<prefix>-app.<domain>` uniquement |
 
 L'utilisateur final ne va **jamais** sur `-n8n`. S'il a besoin de quelque chose, il le demande — le builder le construit.
 
@@ -161,18 +158,15 @@ Le tunnel Cloudflare est le seul moyen d'obtenir du HTTPS propre sans infrastruc
 │    │     n8n       │       │  apps/ (html)│  │
 │    │     :5678     │       │  file_server │  │
 │    └───────┬───────┘       └──────────────┘  │
-│            │          -db                    │
-│            │    ┌───────────┐                │
-│            │    │  NocoDB   │                │
-│            │    │  :8080    │                │
-│            │    └─────┬─────┘                │
-│            │          │                      │
-│            │    ┌─────▼─────────────────┐    │
+│            │                                 │
+│            │    ┌───────────────────────┐    │
 │            │    │    PostgreSQL 16      │    │
-│            └───▸│    users: n8n, nocodb │    │
+│            └───▸│  bases n8n, spark     │    │
+│                 │  roles n8n, spark_    │    │
+│                 │  owner, app_rw, app_ro│    │
 │                 └───────────────────────┘    │
 │                                              │
-│   Volumes: n8n_data, nocodb_data,            │
+│   Volumes: n8n_data,                         │
 │   postgres_data, caddy_data/config/logs      │
 └──────────────────────────────────────────────┘
 ```
@@ -180,7 +174,7 @@ Le tunnel Cloudflare est le seul moyen d'obtenir du HTTPS propre sans infrastruc
 **Choix structurants** :
 - Caddy ecoute sur `127.0.0.1` uniquement — pas d'acces reseau direct, tout passe par le tunnel
 - Cloudflare gere le TLS et les certificats — zero config cote serveur
-- Utilisateurs PostgreSQL separes (n8n, nocodb) avec mots de passe distincts
+- Roles PostgreSQL separes avec mots de passe distincts : `n8n`, et sur la base metier `spark` `spark_owner` (proprietaire, DDL), `app_rw` (SELECT/INSERT/UPDATE/DELETE) et `app_ro` (SELECT) ; les tables creees par `spark_owner` sont accordees a `app_rw`/`app_ro` automatiquement, `PUBLIC` n'a pas `CONNECT`, `statement_timeout` sur `app_rw`/`app_ro`
 - `restart: unless-stopped` → les conteneurs redemarrent apres un reboot (LaunchAgent Colima sur macOS, systemd sur Linux) ; cloudflared en `restart: always`, dans le meme compose
 - Images Docker figees par version **et** digest sha256 dans `deploy/compose.yml` (pas de `latest`) ; relevees par `deploy/scripts/pin-digests.sh` ; une montee de version suit une fiche d'[`UPGRADES.md`](UPGRADES.md) (banc sur copie, retour arriere ecrit et teste)
 - Plafond memoire et healthcheck sur chaque service (`docker compose ps` dit `healthy`) ; page de maintenance (503 partout, `Retry-After`) par un simple drapeau pendant les interventions
@@ -198,9 +192,8 @@ Le tunnel Cloudflare est le seul moyen d'obtenir du HTTPS propre sans infrastruc
 | **`SPARK_PREFIX`** | Slug par-site qui forme les hostnames (`<prefix>-<service>.<domain>`) |
 | **`-n8n`** | Sous-domaine editeur/admin — acces reserve au builder |
 | **`-app`** | Sous-domaine equipes — webhooks n8n + apps metier statiques (`/apps/*`) |
-| **`-db`** | Sous-domaine NocoDB — vues, formulaires, data pour les equipes |
 | **Pattern A** | Tunnel Cloudflare local-managed (config YAML sur le serveur, pas sur le dashboard CF) |
-| **Playbook** | Brique d'integration assemblable (workflow n8n + tables NocoDB + config) |
+| **Playbook** | Brique d'integration assemblable (workflow n8n + tables Postgres + config) |
 
 ---
 

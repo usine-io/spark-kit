@@ -18,9 +18,9 @@
         <string>/opt/homebrew/bin/colima</string>
         <string>start</string>
         <string>--cpu</string>
-        <string>4</string>
+        <string>2</string>
         <string>--memory</string>
-        <string>4</string>
+        <string>3</string>
         <string>--disk</string>
         <string>60</string>
         <string>--network-address</string>

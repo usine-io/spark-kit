@@ -17,7 +17,7 @@
 #      (lue par `docker compose config`, la stack n'a pas besoin de tourner) ;
 #   2. y rejoue le dump avec ON_ERROR_STOP=0 et compte les ERROR (seule « role "postgres"
 #      already exists » est attendue) ;
-#   3. verifie la presence des bases n8n et nocodb, compte les tables et les migrations n8n ;
+#   3. verifie la presence des bases n8n et spark et des roles spark_owner, app_rw, app_ro, compte les tables et les migrations n8n ;
 #   4. compte les identifiants n8n dans la copie (SQL). S'il y en a, demarre un n8n jetable (meme
 #      image) sur la copie, avec la N8N_ENCRYPTION_KEY du .env, et exporte les identifiants
 #      dechiffres : au moins un doit se dechiffrer. Seuls des COMPTES sont affiches, jamais le contenu.
@@ -118,9 +118,11 @@ spark_log "restauration rejouee : $errors erreur(s), toutes attendues"
 # 3. Comptes ----------------------------------------------------------------------------
 psql_q() { docker exec "$PG" psql -U postgres -At -d "$1" -c "$2"; }
 dbs="$(psql_q postgres "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE NOT datistemplate")"
-for db in n8n nocodb; do
+for db in n8n spark; do
   case " $dbs " in *" $db "*) ;; *) spark_die "base $db absente de la copie (bases : $dbs)" ;; esac
 done
+roles="$(psql_q postgres "SELECT string_agg(rolname, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('app_ro','app_rw','spark_owner')")"
+[ "$roles" = "app_ro app_rw spark_owner" ] || spark_die "roles de la base spark absents de la copie (trouves : ${roles:-aucun})"
 n8n_tables="$(psql_q n8n "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")"
 n8n_migrations="$(psql_q n8n "SELECT count(*) FROM migrations")"
 if [ "$n8n_tables" -le 0 ] || [ "$n8n_migrations" -le 0 ]; then spark_die "base n8n vide ($n8n_tables tables, $n8n_migrations migrations)"; fi
