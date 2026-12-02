@@ -2,6 +2,14 @@
 
 Une entree par lot de mise a jour. Les versions d'images sont celles de `deploy/compose.yml` (tag + digest).
 
+## Hors lot — Noms d'hote reglables, apps a la racine
+
+**Ajoute**
+
+- `SPARK_N8N_HOST` et `SPARK_APP_HOST` (facultatives, dans `env.example`) : sur un domaine dedie au site, les deux vhosts se nomment directement (`n8n.acme.example`, `outils.acme.example`). Vides, rien ne change : `<prefix>-n8n.<domain>` et `<prefix>-app.<domain>`. Reprises par n8n (`N8N_HOST`, `N8N_EDITOR_BASE_URL`, `N8N_WEBHOOK_URL`), Caddy (vhosts, healthcheck), `tunnel-config.sh` (ingress), `restore-n8n.sh` et `n8n-releve.sh` (fonction `spark_hosts` de `lib.sh`).
+- Apps metier a la racine du vhost apps : `infra/apps/<app>/` est servi a `/<app>/` (`/<app>` redirige). Les chemins de n8n (`/webhook*`, `/form*`, `/mcp*`, `/rest/`, `/healthz`) restent a n8n meme si un dossier d'app porte ce nom. L'ancienne forme `/apps/<app>/` reste servie.
+- `selftest-install.sh` : noms d'hote par defaut et renseignes (compose config, ingress), apps a la racine, redirection, ancienne forme, chemin n8n non masque.
+
 ## Lot 3 — Sortie de NocoDB
 
 > **Un site EXISTANT qui utilise NocoDB ne prend PAS ce lot tel quel.** Le `compose.yml` du kit ne contient plus NocoDB : le recopier supprimerait le service sur ce site, et le Caddyfile du kit n'a plus de vhost `-db`. Ce site garde son compose jusqu'a la migration dediee (lot futur « migration des sites existants », voir `ROADMAP.md`). Ce lot vaut pour les installations neuves et les sites sans NocoDB.

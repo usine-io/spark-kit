@@ -11,7 +11,7 @@
 #   --check   n'ecrit rien : affiche le fichier qui serait ecrit et sort 0 si l'existant est identique,
 #             1 sinon (derive entre .env et config).
 #
-# Lit SPARK_PREFIX, SPARK_DOMAIN, SPARK_TUNNEL_ID, SPARK_TUNNEL_DIR (et SPARK_HOST_HTTP_PORT avec --host)
+# Lit SPARK_PREFIX, SPARK_DOMAIN (ou SPARK_N8N_HOST / SPARK_APP_HOST), SPARK_TUNNEL_ID, SPARK_TUNNEL_DIR (et SPARK_HOST_HTTP_PORT avec --host)
 # dans infra/.env ; exige que <SPARK_TUNNEL_DIR>/<SPARK_TUNNEL_ID>.json existe (cree par
 # `cloudflared tunnel create`). Un vhost = une regle d'ingress ; le dernier ingress est le 404
 # obligatoire de cloudflared. Les vhosts du site poses dans sites.d/ s'ajoutent a la main sous la
@@ -39,6 +39,7 @@ done
 INFRA_DIR="$(spark_infra_dir "$SCRIPT_DIR")"
 cd "$INFRA_DIR"
 spark_load_env ./.env SPARK_PREFIX SPARK_DOMAIN SPARK_TUNNEL_ID SPARK_TUNNEL_DIR
+spark_hosts
 
 printf '%s' "$SPARK_TUNNEL_ID" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
   || spark_die "SPARK_TUNNEL_ID n'est pas un UUID de tunnel (valeur affichee par cloudflared tunnel create)"
@@ -62,7 +63,7 @@ render() {
   printf '# Genere par tunnel-config.sh (%s) depuis infra/.env : ne pas editer, relancer le script.\n' "$mode"
   printf 'tunnel: %s\ncredentials-file: %s\n' "$SPARK_TUNNEL_ID" "$credentials"
   printf 'no-autoupdate: true\n\ningress:\n'
-  for h in "${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}" "${SPARK_PREFIX}-app.${SPARK_DOMAIN}"; do
+  for h in "$SPARK_N8N_HOST" "$SPARK_APP_HOST"; do
     printf '  - hostname: %s\n    service: %s\n' "$h" "$service"
   done
   # shellcheck disable=SC2086

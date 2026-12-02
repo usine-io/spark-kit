@@ -76,13 +76,13 @@ services:
       DB_POSTGRESDB_DATABASE: n8n
       DB_POSTGRESDB_USER: n8n
       DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD}
-      N8N_HOST: ${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}
+      N8N_HOST: ${SPARK_N8N_HOST:-${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}}
       N8N_PORT: 5678
       N8N_PROTOCOL: https
-      N8N_EDITOR_BASE_URL: https://${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}/
+      N8N_EDITOR_BASE_URL: https://${SPARK_N8N_HOST:-${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}}/
       # N8N_WEBHOOK_URL remplace WEBHOOK_URL (depreciee en 2.4x : avertissement au demarrage) et
       # couvre les webhooks de test comme de production.
-      N8N_WEBHOOK_URL: https://${SPARK_PREFIX}-app.${SPARK_DOMAIN}/
+      N8N_WEBHOOK_URL: https://${SPARK_APP_HOST:-${SPARK_PREFIX}-app.${SPARK_DOMAIN}}/
       # Sauts de proxy entre le client et n8n (Express `trust proxy`). Chemin de production :
       # Cloudflare (ecrit l'IP du visiteur dans X-Forwarded-For) -> cloudflared -> Caddy (ajoute un
       # saut) -> n8n : 2. Mesure derriere Caddy seul (UPGRADES.md, fiche n8n) : avec 1, n8n retient
@@ -178,6 +178,10 @@ services:
     environment:
       SPARK_DOMAIN: ${SPARK_DOMAIN}
       SPARK_PREFIX: ${SPARK_PREFIX}
+      # Noms d'hote des deux vhosts du kit (SPARK_N8N_HOST / SPARK_APP_HOST du .env, sinon
+      # <prefix>-n8n.<domain> et <prefix>-app.<domain>) : le Caddyfile et le healthcheck les lisent.
+      SPARK_N8N_HOST: ${SPARK_N8N_HOST:-${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}}
+      SPARK_APP_HOST: ${SPARK_APP_HOST:-${SPARK_PREFIX}-app.${SPARK_DOMAIN}}
     volumes:
       # Le REPERTOIRE est monte, pas le fichier : on peut remplacer le Caddyfile, poser un fichier
       # dans sites.d/ ou le drapeau MAINTENANCE sans le piege de l'inode (un fichier monte puis
@@ -197,7 +201,7 @@ services:
       # ce lot, mais un 200 seul ne prouverait pas le routage. Caddy est donc « unhealthy » tant
       # que n8n n'est pas pret (start_period couvre les migrations) : c'est voulu, c'est l'etat
       # du site vu de l'exterieur. L'image alpine embarque wget (busybox).
-      test: ["CMD-SHELL", "wget -qO- --header \"Host: ${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}\" http://127.0.0.1/healthz/readiness | grep -q ok"]
+      test: ["CMD-SHELL", "wget -qO- --header \"Host: $${SPARK_N8N_HOST}\" http://127.0.0.1/healthz/readiness | grep -q ok"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -72,6 +72,7 @@ fi
 INFRA_DIR="$(spark_infra_dir "$SCRIPT_DIR")"
 cd "$INFRA_DIR"
 spark_load_env ./.env SPARK_PREFIX SPARK_DOMAIN
+spark_hosts
 BACKUP_DIR="${SPARK_BACKUP_DIR:-$INFRA_DIR/backups}"
 mkdir -p "$BACKUP_DIR"
 [ -n "$out" ] || out="$BACKUP_DIR/releve-n8n-$(date '+%Y%m%d-%H%M%S').txt"
@@ -111,7 +112,12 @@ mem="?"
   for ep in ${SPARK_RELEVE_ENDPOINTS:-n8n_readiness=n8n:/healthz/readiness n8n_settings=n8n:/rest/settings app_healthz=app:/healthz}; do
     name="${ep%%=*}"; svc="${ep#*=}"; path="${svc#*:}"; svc="${svc%%:*}"
     case "$name" in *[!A-Za-z0-9_]*|'') spark_die "SPARK_RELEVE_ENDPOINTS : nom invalide dans « $ep » (nom=service:chemin)" ;; esac
-    printf 'latence_%s_ms=%s\n' "$name" "$(latency_ms "${SPARK_PREFIX}-${svc}.${SPARK_DOMAIN}" "$path")"
+    case "$svc" in
+      n8n) host="$SPARK_N8N_HOST" ;;
+      app) host="$SPARK_APP_HOST" ;;
+      *) host="${SPARK_PREFIX}-${svc}.${SPARK_DOMAIN}" ;;
+    esac
+    printf 'latence_%s_ms=%s\n' "$name" "$(latency_ms "$host" "$path")"
   done
 } > "$out"
 chmod 600 "$out"

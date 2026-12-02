@@ -94,7 +94,9 @@
 	}
 }
 
-http://{$SPARK_PREFIX}-n8n.{$SPARK_DOMAIN} {
+# Noms d'hote : SPARK_N8N_HOST et SPARK_APP_HOST, calcules par le compose (.env, sinon
+# <prefix>-n8n.<domain> et <prefix>-app.<domain>).
+http://{$SPARK_N8N_HOST} {
 	import maintenance
 	import securite
 	# `>` : pose apres la reponse de n8n, qui envoie son propre X-Frame-Options (sinon deux valeurs).
@@ -102,12 +104,27 @@ http://{$SPARK_PREFIX}-n8n.{$SPARK_DOMAIN} {
 	import proxy_n8n
 }
 
-http://{$SPARK_PREFIX}-app.{$SPARK_DOMAIN} {
+http://{$SPARK_APP_HOST} {
 	import maintenance
 	import securite
 	header >X-Frame-Options "SAMEORIGIN"
+	# Apps metier a la racine : /<app>/ sert infra/apps/<app>/ (fichiers statiques ; /<app> est
+	# redirige vers /<app>/ par file_server). Les chemins de n8n restent a n8n meme si un dossier
+	# d'app porte le meme nom : webhook*, form*, mcp*, rest, healthz.
+	@app {
+		not path /webhook/* /webhook-test/* /webhook-waiting/* /form/* /form-test/* /form-waiting/* /mcp/* /mcp-test/* /rest/* /healthz /healthz/*
+		file {
+			root /srv/apps
+			try_files {path} {path}/
+		}
+	}
+	# Ancienne forme /apps/<app>/ : conservee pour les sites existants.
 	handle /apps/* {
 		root * /srv
+		file_server
+	}
+	handle @app {
+		root * /srv/apps
 		file_server
 	}
 	handle {
