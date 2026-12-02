@@ -153,7 +153,7 @@ Le tunnel Cloudflare est le seul moyen d'obtenir du HTTPS propre sans infrastruc
 │   │  Caddy   │ reverse proxy + file_server   │
 │   └────┬─────┘ en-tetes, journal, 404, 503   │
 │        │                                     │
-│   -n8n │  -app (webhooks)  -app (/apps/*)    │
+│   -n8n │  -app (webhooks)  -app (/<app>/)    │
 │    ┌───▼──────────▸┐       ┌──────────────┐  │
 │    │     n8n       │       │  apps/ (html)│  │
 │    │     :5678     │       │  file_server │  │
@@ -191,7 +191,7 @@ Le tunnel Cloudflare est le seul moyen d'obtenir du HTTPS propre sans infrastruc
 | **Site** | Un deploiement Spark concret : 1 serveur, 1 entreprise, 1 domaine |
 | **`SPARK_PREFIX`** | Slug par-site qui forme les hostnames (`<prefix>-<service>.<domain>`) |
 | **`-n8n`** | Sous-domaine editeur/admin — acces reserve au builder |
-| **`-app`** | Sous-domaine equipes — webhooks n8n + apps metier statiques (`/apps/*`) |
+| **`-app`** | Sous-domaine equipes — webhooks n8n + apps metier statiques (`/<app>/`, ancienne forme `/apps/<app>/` conservee). Noms d'hote reglables : `SPARK_N8N_HOST`, `SPARK_APP_HOST` |
 | **Pattern A** | Tunnel Cloudflare local-managed (config YAML sur le serveur, pas sur le dashboard CF) |
 | **Playbook** | Brique d'integration assemblable (workflow n8n + tables Postgres + config) |
 

@@ -207,7 +207,7 @@ cd ~/spark/infra
   set -a && . ./.env && set +a
   [ -n "$SPARK_PREFIX" ] && [ -n "$SPARK_DOMAIN" ] || { echo "FAIL .env non charge"; exit 1; }
   probe() {  # service, chemin, marqueur attendu dans le corps
-    body=$(curl -s -m 10 -H "Host: ${SPARK_PREFIX}-$1.${SPARK_DOMAIN}" "http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}$2" 2>/dev/null || true)
+    body=$(curl -s -m 10 -H "Host: ${SPARK_N8N_HOST:-${SPARK_PREFIX}-$1.${SPARK_DOMAIN}}" "http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}$2" 2>/dev/null || true)
     case "$body" in
       *"$3"*) printf "  %-6s OK\n" "-$1" ;;
       *) printf "  %-6s FAIL (%s : corps « %.60s »)\n" "-$1" "$2" "$body"; false ;;
@@ -238,6 +238,8 @@ Cette etape va creer **deux sous-domaines** sur ce domaine :
 |--------------|---------|-------|
 | `<prefix>-n8n.<domain>` | Editeur n8n | Builder uniquement |
 | `<prefix>-app.<domain>` | Webhooks + apps metier statiques | Equipes |
+
+> **Noms d'hote.** Par defaut `<prefix>-n8n.<domain>` et `<prefix>-app.<domain>`. Sur un domaine dedie au site, les nommer directement dans le `.env` (`SPARK_N8N_HOST=n8n.<domain>`, `SPARK_APP_HOST=outils.<domain>`) : n8n, Caddy et `tunnel-config.sh` les reprennent ; les commandes ci-dessous utilisent alors ces noms. Une app metier deposee dans `~/infra/apps/<app>/` est servie a `https://<hote apps>/<app>/` (l'ancienne forme `/apps/<app>/` reste servie) ; les chemins de n8n (`/webhook/`, `/form/`, `/mcp/`, `/rest/`, `/healthz`) restent a n8n meme si un dossier porte ce nom.
 
 ```
 Internet → Cloudflare Edge (HTTPS) → tunnel chiffre → cloudflared (conteneur) → caddy:80 → n8n
@@ -351,7 +353,7 @@ curl -s -m 5 http://127.0.0.1:2000/ready; echo
   echo "=== Caddy → services (marqueur dans le corps, pas seulement le code) ==="
   [ -n "$SPARK_PREFIX" ] && [ -n "$SPARK_DOMAIN" ] || echo "  FAIL .env non charge"
   probe() {
-    body=$(curl -s -m 10 -H "Host: ${SPARK_PREFIX}-$1.${SPARK_DOMAIN}" "http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}$2" 2>/dev/null || true)
+    body=$(curl -s -m 10 -H "Host: ${SPARK_N8N_HOST:-${SPARK_PREFIX}-$1.${SPARK_DOMAIN}}" "http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}$2" 2>/dev/null || true)
     case "$body" in *"$3"*) printf "  %-6s OK\n" "-$1" ;; *) printf "  %-6s FAIL (%s)\n" "-$1" "$2" ;; esac
   }
   probe n8n /healthz/readiness '"status":"ok"'

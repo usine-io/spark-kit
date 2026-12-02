@@ -48,6 +48,7 @@ case "$expect" in '') ;; *[!0-9]*) spark_die "--expect-migrations : nombre atten
 INFRA_DIR="$(spark_infra_dir "$SCRIPT_DIR")"
 cd "$INFRA_DIR"
 spark_load_env ./.env POSTGRES_ROOT_PASSWORD N8N_ENCRYPTION_KEY SPARK_PREFIX SPARK_DOMAIN
+spark_hosts
 BACKUP_DIR="${SPARK_BACKUP_DIR:-$INFRA_DIR/backups}"
 dump="$BACKUP_DIR/pg_dumpall-$stamp.sql.gz"
 vol_tar="$BACKUP_DIR/vol-n8n_data-$stamp.tgz"
@@ -139,7 +140,7 @@ spark_compose up -d n8n >/dev/null 2>&1 || spark_die "docker compose up -d n8n e
 URL="http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}"
 ready=0
 for _ in $(seq 1 90); do
-  body="$(curl -s -m 5 -H "Host: ${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}" "$URL/healthz/readiness" 2>/dev/null || true)"
+  body="$(curl -s -m 5 -H "Host: ${SPARK_N8N_HOST}" "$URL/healthz/readiness" 2>/dev/null || true)"
   case "$body" in *'"status":"ok"'*) ready=1; break ;; esac
   sleep 2
 done

@@ -102,6 +102,14 @@ spark_load_env() {
   done
 }
 
+# Noms d'hote des deux vhosts du kit : SPARK_N8N_HOST / SPARK_APP_HOST du .env s'ils sont
+# renseignes, sinon <prefix>-n8n.<domain> et <prefix>-app.<domain> (meme regle que le compose).
+# A appeler apres spark_load_env.
+spark_hosts() {
+  : "${SPARK_N8N_HOST:=${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}}"
+  : "${SPARK_APP_HOST:=${SPARK_PREFIX}-app.${SPARK_DOMAIN}}"
+}
+
 # Verrou d'execution (un seul backup.sh, un seul restore-test.sh a la fois).
 # `flock -n` quand il existe (Linux) ; sinon (macOS) un repertoire + pid, libere par spark_unlock.
 # Appele AVANT le trap EXIT des scripts : un deuxieme lancement sort en code 2 avec un message

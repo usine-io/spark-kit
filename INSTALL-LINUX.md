@@ -282,7 +282,7 @@ cd ~/infra
   set -a && . ./.env && set +a
   [ -n "$SPARK_PREFIX" ] && [ -n "$SPARK_DOMAIN" ] || { echo "FAIL .env non charge (SPARK_PREFIX/SPARK_DOMAIN vides)"; exit 1; }
   probe() {  # service, chemin, marqueur attendu dans le corps
-    body=$(curl -s -m 10 -H "Host: ${SPARK_PREFIX}-$1.${SPARK_DOMAIN}" \
+    body=$(curl -s -m 10 -H "Host: ${SPARK_N8N_HOST:-${SPARK_PREFIX}-$1.${SPARK_DOMAIN}}" \
       "http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}$2" 2>/dev/null || true)
     case "$body" in
       *"$3"*) printf "  %-6s OK\n" "-$1" ;;
@@ -446,6 +446,8 @@ Deux sous-domaines vont etre crees :
 | `<prefix>-n8n.<domain>` | Editeur n8n | Builder uniquement |
 | `<prefix>-app.<domain>` | Webhooks + apps metier | Equipes |
 
+> **Noms d'hote.** Par defaut `<prefix>-n8n.<domain>` et `<prefix>-app.<domain>`. Sur un domaine dedie au site, les nommer directement dans le `.env` (`SPARK_N8N_HOST=n8n.<domain>`, `SPARK_APP_HOST=outils.<domain>`) : n8n, Caddy et `tunnel-config.sh` les reprennent ; les commandes ci-dessous utilisent alors ces noms. Une app metier deposee dans `~/infra/apps/<app>/` est servie a `https://<hote apps>/<app>/` (l'ancienne forme `/apps/<app>/` reste servie) ; les chemins de n8n (`/webhook/`, `/form/`, `/mcp/`, `/rest/`, `/healthz`) restent a n8n meme si un dossier porte ce nom.
+
 ### 4.1 — Authentification Cloudflare
 
 Executer en tant que `spark` :
@@ -515,8 +517,8 @@ Attendu : `OK   COMPOSE_PROFILES coherent (tunnel)`. `COMPOSE_PROFILES=tunnel` f
 ### 4.5 — Creer les DNS
 
 ```bash
-cloudflared tunnel route dns spark-<prefix> <prefix>-n8n.<domain>
-cloudflared tunnel route dns spark-<prefix> <prefix>-app.<domain>
+cloudflared tunnel route dns spark-<prefix> <prefix>-n8n.<domain>   # ou la valeur de SPARK_N8N_HOST
+cloudflared tunnel route dns spark-<prefix> <prefix>-app.<domain>   # ou la valeur de SPARK_APP_HOST
 ```
 
 ### 4.6 — Lancer le connecteur
@@ -545,9 +547,9 @@ Attendu : `spark-cloudflared-1` `Up` (pas `Restarting`), puis `{"status":200,"re
 cd ~/infra
 (  # sous-shell : rien n'est exporte dans le shell interactif
   set -a && . ./.env && set +a
-  for s in n8n app; do
-    printf '%s-%s.%s : ' "$SPARK_PREFIX" "$s" "$SPARK_DOMAIN"
-    curl -sI -m 15 "https://${SPARK_PREFIX}-${s}.${SPARK_DOMAIN}" | head -1
+  for h in "${SPARK_N8N_HOST:-${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}}" "${SPARK_APP_HOST:-${SPARK_PREFIX}-app.${SPARK_DOMAIN}}"; do
+    printf '%s : ' "$h"
+    curl -sI -m 15 "https://$h" | head -1
   done
 )
 ```
@@ -588,9 +590,9 @@ sudo -iu spark
 ```bash
 cd ~/infra
 (  set -a && . ./.env && set +a
-  for s in n8n app; do
-    echo "=== ${SPARK_PREFIX}-$s.${SPARK_DOMAIN} ==="
-    curl -sI -m 15 "https://${SPARK_PREFIX}-$s.${SPARK_DOMAIN}/" \
+  for h in "${SPARK_N8N_HOST:-${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}}" "${SPARK_APP_HOST:-${SPARK_PREFIX}-app.${SPARK_DOMAIN}}"; do
+    echo "=== $h ==="
+    curl -sI -m 15 "https://$h/" \
       | grep -iE "^(strict-transport|x-content-type|x-frame|referrer|permissions|access-control-allow-origin|server|x-powered-by)"
   done
 )
@@ -682,7 +684,7 @@ sudo -u spark bash -c '
   /opt/spark/infra/scripts/check-env.sh SPARK_PREFIX SPARK_DOMAIN >/dev/null || { echo "  FAIL .env non charge (SPARK_PREFIX/SPARK_DOMAIN absents ou vides)"; exit 1; }
   set -a; . /opt/spark/infra/.env; set +a
   probe() {
-    body=$(curl -s -m 10 -H "Host: ${SPARK_PREFIX}-$1.${SPARK_DOMAIN}" \
+    body=$(curl -s -m 10 -H "Host: ${SPARK_N8N_HOST:-${SPARK_PREFIX}-$1.${SPARK_DOMAIN}}" \
       "http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}$2" 2>/dev/null || true)
     case "$body" in
       *"$3"*) printf "  %-6s OK\n" "-$1" ;;

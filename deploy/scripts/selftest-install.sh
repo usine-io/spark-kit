@@ -114,6 +114,20 @@ if out="$(COMPOSE_PROFILES=tunnel,runners spark_compose -p "$PROJECT" -f compose
 else
   fail "compose config (profils + override) : $out"
 fi
+# Noms d'hote : vides -> <prefix>-n8n / <prefix>-app ; renseignes -> repris tels quels par n8n et Caddy.
+cfg="$(spark_compose -p "$PROJECT" config 2>/dev/null)"
+if printf '%s' "$cfg" | grep -q "N8N_HOST: $PREFIX-n8n.$DOMAIN" && printf '%s' "$cfg" | grep -q "N8N_WEBHOOK_URL: https://$PREFIX-app.$DOMAIN/"; then
+  ok "noms d'hote par defaut : $PREFIX-n8n.$DOMAIN et $PREFIX-app.$DOMAIN"
+else
+  fail "noms d'hote par defaut absents de compose config"
+fi
+cfg="$(SPARK_N8N_HOST="n8n.$DOMAIN" SPARK_APP_HOST="outils.$DOMAIN" spark_compose -p "$PROJECT" config 2>/dev/null)"
+if printf '%s' "$cfg" | grep -q "N8N_HOST: n8n.$DOMAIN" && printf '%s' "$cfg" | grep -q "N8N_WEBHOOK_URL: https://outils.$DOMAIN/" \
+   && printf '%s' "$cfg" | grep -q "SPARK_APP_HOST: outils.$DOMAIN"; then
+  ok "SPARK_N8N_HOST / SPARK_APP_HOST renseignes : repris par n8n et Caddy"
+else
+  fail "SPARK_N8N_HOST / SPARK_APP_HOST renseignes : non repris par compose config"
+fi
 services="$(spark_compose -p "$PROJECT" config --services 2>/dev/null | sort | tr '\n' ' ')"
 case " $services" in
   *" cloudflared "*|*" runners "*) fail "sans profil, cloudflared/runners ne doivent pas etre actifs : $services" ;;
@@ -136,6 +150,7 @@ caddy_image="$(spark_compose -p "$PROJECT" config --images 2>/dev/null | grep '^
 caddy_validate() {
   docker run --rm -v "$INFRA/config/caddy:/etc/caddy:ro" \
     -e SPARK_PREFIX="$PREFIX" -e SPARK_DOMAIN="$DOMAIN" \
+    -e SPARK_N8N_HOST="$PREFIX-n8n.$DOMAIN" -e SPARK_APP_HOST="$PREFIX-app.$DOMAIN" \
     "$caddy_image" caddy validate --config /etc/caddy/Caddyfile 2>&1
 }
 if out="$(caddy_validate)"; then ok "Caddyfile valide, sites.d/ vide"; else fail "Caddyfile (sites.d vide) : $out"; fi
@@ -311,6 +326,15 @@ if out="$("$work/tunnel-infra/scripts/tunnel-config.sh" --host 2>&1)" && grep -q
 else
   fail "config-spark.yml (variante hote) : $out"
 fi
+grep -v -E '^SPARK_(N8N|APP)_HOST=' "$work/tunnel-infra/.env" > "$work/tunnel-infra/.env.hosts"
+printf 'SPARK_N8N_HOST=n8n.%s\nSPARK_APP_HOST=outils.%s\n' "$DOMAIN" "$DOMAIN" >> "$work/tunnel-infra/.env.hosts"
+mv "$work/tunnel-infra/.env.hosts" "$work/tunnel-infra/.env" && chmod 600 "$work/tunnel-infra/.env"
+if out="$("$work/tunnel-infra/scripts/tunnel-config.sh" 2>&1)" && grep -q "hostname: n8n.$DOMAIN" "$work/cfd/config.yml" \
+   && grep -q "hostname: outils.$DOMAIN" "$work/cfd/config.yml" && ! grep -q "hostname: $PREFIX-" "$work/cfd/config.yml"; then
+  ok "SPARK_N8N_HOST / SPARK_APP_HOST : ingress sur n8n.$DOMAIN et outils.$DOMAIN"
+else
+  fail "tunnel-config.sh avec noms d'hote renseignes : $out"
+fi
 if grep -rq -E 'PASSWORD|SECRET|TOKEN' "$work/cfd/config.yml" "$work/cfd/config-spark.yml"; then fail "la config cloudflared contient un nom de secret"; else ok "aucun secret dans la config cloudflared"; fi
 
 if [ "$up" -eq 1 ]; then
@@ -371,6 +395,17 @@ if [ "$up" -eq 1 ]; then
   if [ "$app404" = "404" ]; then ok "-app /apps/<absent> -> 404 (file_server)"; else fail "-app /apps/<absent> -> $app404, attendu 404"; fi
   h_app404="$(headers_of app /apps/fichier-absent-selftest)"
   check_headers "-app 404 de file_server (handle_errors)" "$h_app404"
+  # Apps a la racine : /<app>/ sert apps/<app>/, /<app> redirige, /apps/<app>/ reste servi,
+  # et un dossier d'app nomme comme un chemin de n8n (webhook) ne masque pas n8n.
+  mkdir -p "$INFRA/apps/selftest-app" "$INFRA/apps/webhook"
+  printf 'marqueur-selftest-app\n' > "$INFRA/apps/selftest-app/index.html"
+  printf 'marqueur-masque\n' > "$INFRA/apps/webhook/index.html"
+  case "$(probe app /selftest-app/)" in *marqueur-selftest-app*) ok "-app /<app>/ sert apps/<app>/index.html" ;; *) fail "-app /selftest-app/ ne sert pas apps/selftest-app/" ;; esac
+  code_redir="$(code_of app /selftest-app)"
+  case "$code_redir" in 301|302|307|308) ok "-app /<app> -> $code_redir vers /<app>/" ;; *) fail "-app /selftest-app -> $code_redir, attendu une redirection" ;; esac
+  case "$(probe app /apps/selftest-app/)" in *marqueur-selftest-app*) ok "-app /apps/<app>/ (ancienne forme) toujours servi" ;; *) fail "-app /apps/selftest-app/ n'est plus servi" ;; esac
+  case "$(probe app /webhook/)" in *marqueur-masque*) fail "-app /webhook/ servi par un dossier d'app : n8n masque" ;; *) ok "-app /webhook/ reste a n8n meme avec un dossier apps/webhook" ;; esac
+  rm -rf "$INFRA/apps/selftest-app" "$INFRA/apps/webhook"
   # X-Frame-Options : par vhost sur les reponses normales (pose avec `>`, apres la reponse de l'amont :
   # sur -app, `/` passe par n8n), DENY sur TOUTE reponse d'erreur (snippet erreurs, attrape-tout).
   xfo_n8n="$(xfo_of "$(headers_of n8n /)")"; xfo_app="$(xfo_of "$(headers_of app /)")"
