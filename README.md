@@ -174,7 +174,7 @@ Le tunnel Cloudflare est le seul moyen d'obtenir du HTTPS propre sans infrastruc
 **Choix structurants** :
 - Caddy ecoute sur `127.0.0.1` uniquement — pas d'acces reseau direct, tout passe par le tunnel
 - Cloudflare gere le TLS et les certificats — zero config cote serveur
-- Roles PostgreSQL separes avec mots de passe distincts : `n8n`, et sur la base metier `spark` `spark_owner` (proprietaire, DDL), `app_rw` (SELECT/INSERT/UPDATE/DELETE) et `app_ro` (SELECT) ; les tables creees par `spark_owner` sont accordees a `app_rw`/`app_ro` automatiquement, `PUBLIC` n'a pas `CONNECT`, `statement_timeout` sur `app_rw`/`app_ro`
+- Roles PostgreSQL separes avec mots de passe distincts : `n8n`, et sur la base metier `spark` `spark_owner` (proprietaire, DDL), `app_rw` (SELECT/INSERT/UPDATE/DELETE) et `app_ro` (SELECT) ; les tables creees par `spark_owner` sont accordees a `app_rw`/`app_ro` automatiquement, `PUBLIC` n'a pas `CONNECT` sur `n8n` et `spark` (les bases systeme `postgres` et `template1` gardent le reglage par defaut de PostgreSQL), `statement_timeout` sur `app_rw`/`app_ro`
 - `restart: unless-stopped` → les conteneurs redemarrent apres un reboot (LaunchAgent Colima sur macOS, systemd sur Linux) ; cloudflared en `restart: always`, dans le meme compose
 - Images Docker figees par version **et** digest sha256 dans `deploy/compose.yml` (pas de `latest`) ; relevees par `deploy/scripts/pin-digests.sh` ; une montee de version suit une fiche d'[`UPGRADES.md`](UPGRADES.md) (banc sur copie, retour arriere ecrit et teste)
 - Plafond memoire et healthcheck sur chaque service (`docker compose ps` dit `healthy`) ; page de maintenance (503 partout, `Retry-After`) par un simple drapeau pendant les interventions

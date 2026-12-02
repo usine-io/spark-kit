@@ -161,7 +161,7 @@ done
 ~/spark/infra/scripts/init-env.sh --prefix acme --domain acme.example ~/spark/infra/.env
 ```
 
-> Le script copie `env.example`, renseigne le site, genere les 6 secrets d'infrastructure (alphabet URL-safe `A-Za-z0-9` : jamais `base64`, qui produit des `+/=` incompatibles avec certaines configs) et pose `SPARK_UID`/`SPARK_GID` (votre compte : le conteneur cloudflared tournera sous cet utilisateur pour lire `~/.cloudflared`). Le fichier est cree en `600`. Les champs tunnel, sauvegarde et cles API restent vides : ils sont remplis plus loin.
+> Le script copie `env.example`, renseigne le site, genere les 7 secrets d'infrastructure (6 mots de passe et cles, plus le jeton du sidecar runner) (alphabet URL-safe `A-Za-z0-9` : jamais `base64`, qui produit des `+/=` incompatibles avec certaines configs) et pose `SPARK_UID`/`SPARK_GID` (votre compte : le conteneur cloudflared tournera sous cet utilisateur pour lire `~/.cloudflared`). Le fichier est cree en `600`. Les champs tunnel, sauvegarde et cles API restent vides : ils sont remplis plus loin.
 
 Verifier la configuration, sans afficher les secrets :
 
@@ -171,7 +171,7 @@ out=$(docker compose config -q 2>&1); [ -z "$out" ] && echo "compose: OK" || { e
 ~/spark/infra/scripts/check-env.sh
 ```
 
-`compose: OK` ne s'affiche que si `docker compose config` n'a **rien** ecrit : un avertissement `variable is not set` (code de retour 0 pourtant) est affiche a la place et la commande echoue. Compose ne dit rien d'une variable **presente mais vide** (`NOM=`) : `check-env.sh` verifie une a une celles qui doivent avoir une valeur (`SPARK_PREFIX`, `SPARK_DOMAIN`, les 6 secrets, `SPARK_UID`, `SPARK_GID`), sur la valeur resolue sans guillemets ni espaces, et affiche `OK   NOM` ou `FAIL NOM absent ou vide` (code 1), jamais la valeur. Il ne regarde que le fichier, jamais l'environnement du shell. Le `.env` est **source comme du shell** par les scripts du kit : une valeur ajoutee a la main qui contient `$`, un accent grave ou une espace va entre guillemets simples (`NOM='val eur'`).
+`compose: OK` ne s'affiche que si `docker compose config` n'a **rien** ecrit : un avertissement `variable is not set` (code de retour 0 pourtant) est affiche a la place et la commande echoue. Compose ne dit rien d'une variable **presente mais vide** (`NOM=`) : `check-env.sh` verifie une a une celles qui doivent avoir une valeur (`SPARK_PREFIX`, `SPARK_DOMAIN`, les 7 secrets, `SPARK_UID`, `SPARK_GID`), sur la valeur resolue sans guillemets ni espaces, et affiche `OK   NOM` ou `FAIL NOM absent ou vide` (code 1), jamais la valeur. Il ne regarde que le fichier, jamais l'environnement du shell. Le `.env` est **source comme du shell** par les scripts du kit : une valeur ajoutee a la main qui contient `$`, un accent grave ou une espace va entre guillemets simples (`NOM='val eur'`).
 
 > `header_up X-Forwarded-Proto https` dans le Caddyfile est obligatoire : Caddy recoit du HTTP depuis cloudflared, mais les apps doivent croire qu'elles sont en HTTPS (sinon n8n refuse les cookies securises).
 

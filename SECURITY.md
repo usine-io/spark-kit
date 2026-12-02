@@ -92,7 +92,7 @@ Source unique : [`deploy/config/postgres/init-db.sh`](deploy/config/postgres/ini
 | `app_rw` | `spark` | SELECT, INSERT, UPDATE, DELETE ; aucun DDL (ni CREATE, ni DROP, ni ALTER) ; `statement_timeout` |
 | `app_ro` | `spark` | SELECT seul ; `statement_timeout` |
 
-`PUBLIC` n'a ni `CONNECT` ni `TEMP` sur `n8n` et `spark`, ni `CREATE` sur le schema `public` de `spark`. `ALTER DEFAULT PRIVILEGES` accorde automatiquement a `app_rw` et `app_ro` les tables et sequences creees plus tard par `spark_owner` : une migration n'exige aucun `GRANT` manuel. Un workflow n8n qui ecrit dans `spark` utilise une credential Postgres `app_rw` ; un ecran de consultation, `app_ro`. `selftest-install.sh --up` rejoue ces droits (lecture, ecriture, DDL refuse, `PUBLIC`).
+`PUBLIC` n'a ni `CONNECT` ni `TEMP` sur `n8n` et `spark`, ni `CREATE` sur le schema `public` de `spark` ; les bases systeme `postgres` et `template1` gardent le reglage par defaut de PostgreSQL (le reseau Docker interne reste la protection). `ALTER DEFAULT PRIVILEGES` accorde automatiquement a `app_rw` et `app_ro` les tables et sequences creees plus tard par `spark_owner` : une migration n'exige aucun `GRANT` manuel. Cette regle ne couvre que le schema `public` : un schema ajoute par une migration demande ses propres `GRANT` et `ALTER DEFAULT PRIVILEGES`. Les mots de passe des roles sont en `A-Za-z0-9` (generes par `init-env.sh`) parce que `init-db.sh` les interpole dans le SQL : une valeur saisie a la main doit respecter cet alphabet. Un workflow n8n qui ecrit dans `spark` utilise une credential Postgres `app_rw` ; un ecran de consultation, `app_ro`. `selftest-install.sh --up` rejoue ces droits (lecture, ecriture, DDL refuse, `PUBLIC`).
 
 ### 2.4 Caddy bind localhost-only
 
