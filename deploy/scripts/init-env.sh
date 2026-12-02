@@ -12,7 +12,7 @@
 #
 # Copie le gabarit, renseigne SPARK_PREFIX / SPARK_DOMAIN / SPARK_HOST_HTTP_PORT, SPARK_UID / SPARK_GID
 # (utilisateur courant, pour le conteneur cloudflared) et genere les secrets d'infrastructure vides
-# (5 secrets + le jeton du sidecar runner). Alphabet URL-safe uniquement (A-Za-z0-9) : un mot de passe
+# (6 secrets + le jeton du sidecar runner). Alphabet URL-safe uniquement (A-Za-z0-9) : un mot de passe
 # avec des caracteres speciaux d'URL a deja fait boucler un service. Refuse d'ecraser un .env
 # existant sans --force, et sort en code 2 avec un message clair si le repertoire de destination
 # n'existe pas. Le fichier est cree en 600. Aucun secret n'est affiche.
@@ -44,6 +44,15 @@ while [ $# -gt 0 ]; do
 done
 
 [ -f "$TEMPLATE" ] || { printf 'gabarit introuvable : %s\n' "$TEMPLATE" >&2; exit 2; }
+# Lecture bornee de /dev/urandom puis cut : aucun SIGPIPE dans la chaine (set -o pipefail).
+gen_secret() {
+  local s
+  s="$(head -c 2048 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c "1-$1")"
+  [ "${#s}" -eq "$1" ] || { printf 'generation de secret trop courte\n' >&2; exit 2; }
+  printf '%s' "$s"
+}
+gen_hex() { openssl rand -hex "$1"; }
+
 if [ "$sync" -eq 1 ]; then
   [ -n "$target" ] || usage
   [ -f "$target" ] || { printf '%s introuvable : --sync complete un .env existant\n' "$target" >&2; exit 2; }
@@ -65,7 +74,8 @@ if [ "$sync" -eq 1 ]; then
       continue
     fi
     case "$name" in
-      N8N_RUNNERS_AUTH_TOKEN) value="$(openssl rand -hex 32)" ;;
+      N8N_RUNNERS_AUTH_TOKEN) value="$(gen_hex 32)" ;;
+      SPARK_OWNER_PASSWORD|APP_RW_PASSWORD|APP_RO_PASSWORD) value="$(gen_secret 32)" ;;
       SPARK_UID) value="$(id -u)" ;;
       SPARK_GID) value="$(id -g)" ;;
       *) value="${line#*=}" ;;
@@ -93,23 +103,14 @@ if [ -e "$target" ] && [ "$force" -ne 1 ]; then
   exit 2
 fi
 
-# Lecture bornee de /dev/urandom puis cut : aucun SIGPIPE dans la chaine (set -o pipefail).
-gen_secret() {
-  local s
-  s="$(head -c 2048 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c "1-$1")"
-  [ "${#s}" -eq "$1" ] || { printf 'generation de secret trop courte\n' >&2; exit 2; }
-  printf '%s' "$s"
-}
-gen_hex() { openssl rand -hex "$1"; }
-
 # Valeur a poser pour une variable du gabarit ; vide = recopier la ligne telle quelle.
 value_for() {
   case "$1" in
     SPARK_PREFIX) printf '%s' "$prefix" ;;
     SPARK_DOMAIN) printf '%s' "$domain" ;;
     SPARK_HOST_HTTP_PORT) printf '%s' "$port" ;;
-    POSTGRES_ROOT_PASSWORD|N8N_DB_PASSWORD|NOCODB_DB_PASSWORD) gen_secret 32 ;;
-    N8N_ENCRYPTION_KEY|NC_AUTH_JWT_SECRET|N8N_RUNNERS_AUTH_TOKEN) gen_hex 32 ;;
+    POSTGRES_ROOT_PASSWORD|N8N_DB_PASSWORD|SPARK_OWNER_PASSWORD|APP_RW_PASSWORD|APP_RO_PASSWORD) gen_secret 32 ;;
+    N8N_ENCRYPTION_KEY|N8N_RUNNERS_AUTH_TOKEN) gen_hex 32 ;;
     # Utilisateur hote du conteneur cloudflared (profil tunnel) : celui qui installe le site.
     SPARK_UID) id -u ;;
     SPARK_GID) id -g ;;
@@ -117,7 +118,7 @@ value_for() {
   esac
 }
 # Variables qui DOIVENT exister dans le gabarit (ancre bloquante : le script s'arrete si l'une manque).
-REQUIRED="SPARK_PREFIX SPARK_DOMAIN SPARK_HOST_HTTP_PORT POSTGRES_ROOT_PASSWORD N8N_DB_PASSWORD NOCODB_DB_PASSWORD N8N_ENCRYPTION_KEY NC_AUTH_JWT_SECRET N8N_RUNNERS_AUTH_TOKEN SPARK_UID SPARK_GID"
+REQUIRED="SPARK_PREFIX SPARK_DOMAIN SPARK_HOST_HTTP_PORT POSTGRES_ROOT_PASSWORD N8N_DB_PASSWORD SPARK_OWNER_PASSWORD APP_RW_PASSWORD APP_RO_PASSWORD N8N_ENCRYPTION_KEY N8N_RUNNERS_AUTH_TOKEN SPARK_UID SPARK_GID"
 
 umask 077
 tmp="$(mktemp "${target}.XXXXXX")"
@@ -144,4 +145,4 @@ done
 mv "$tmp" "$target"
 chmod 600 "$target"
 trap - EXIT
-printf '%s cree (600) : prefix=%s domain=%s port=%s, uid/gid=%s/%s, 6 secrets generes\n' "$target" "$prefix" "$domain" "$port" "$(id -u)" "$(id -g)"
+printf '%s cree (600) : prefix=%s domain=%s port=%s, uid/gid=%s/%s, 7 secrets generes\n' "$target" "$prefix" "$domain" "$port" "$(id -u)" "$(id -g)"

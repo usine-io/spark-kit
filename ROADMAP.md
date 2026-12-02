@@ -13,7 +13,7 @@
 - `.env.example` couvre les 10 variables necessaires
 - Scripts `tunnel-up.sh` / `tunnel-down.sh` idempotents, edition par bloc marque *(prevus : pas encore dans `deploy/scripts/` ; la procedure manuelle est l'etape 4 des guides)*
 - Pattern A (local-managed) verrouille et documente
-- Postgres + n8n + NocoDB + Caddy fonctionnels
+- Postgres + n8n + Caddy fonctionnels (NocoDB retire au lot 3)
 - Cloudflare Tunnel (pattern A, local-managed) integre des le deploiement
 
 ### Encore hardcode / a template-iser
@@ -129,9 +129,9 @@ Pipeline consultant/agent pour transformer une decouverte client en livrable :
 
 ### Chantier C — Outillage Claude (skills + MCP)
 
-**Skills** (reference API) : 7 skills n8n + 1 skill NocoDB.
+**Skills** (reference API) : 7 skills n8n (la skill NocoDB n'a plus d'objet depuis le lot 3).
 
-**Outillage live** : MCP `n8n-mcp` embarque dans le docker-compose de chaque site ; NocoDB s'utilise via le CLI `nocodb.sh` de la skill (pas de MCP NocoDB integre — l'ecosysteme n'est pas stable contre NocoDB 2026.04.5+, cf. INC-02 dans `INCIDENTS.md`).
+**Outillage live** : MCP `n8n-mcp` embarque dans le docker-compose de chaque site .
 
 ### Priorite
 
@@ -143,16 +143,30 @@ Chantier B — la methodologie est l'os du projet. A et C s'enrichissent naturel
 
 | Decision | Raison |
 |----------|--------|
-| **NocoDB via `NC_DB_JSON`** | `NC_DB` (format URL) crashloop si chars speciaux dans le password. Incident INC-01 d'`INCIDENTS.md`. |
+| **NocoDB retire du kit (lot 3)** | Un seul parcours, 3 conteneurs + tunnel ; roles Postgres simples (`spark_owner`, `app_rw`, `app_ro`) a la place. Historique : `NC_DB_JSON`, incident INC-01 d'`INCIDENTS.md`. |
 | **Cloudflare Tunnel pattern A** (local-managed) | Evite saturation dashboard CF sur N sites. |
 | **Single-level subdomain** `<prefix>-<service>.<domain>` | Universal SSL gratuit ne couvre pas wildcard 2 niveaux. |
-| **Postgres unique** n8n + NocoDB | Un `pg_dumpall` couvre tout. |
+| **Postgres unique** (bases `n8n` et `spark`) | Un `pg_dumpall` couvre tout. |
 | **Caddy `tls internal`** (LAN) + CF (public) | Pas d'exposition directe internet. |
 | **`X-Forwarded-Proto https` force** + `N8N_PROXY_HOPS=2` | Sinon n8n refuse les cookies securises derriere proxy. `N8N_PROXY_HOPS=2` est mesure et justifie dans `UPGRADES.md` (Cloudflare → cloudflared → Caddy) ; variable du `.env`, a confirmer sur un tunnel reel. |
-| **Secrets URL-safe** `A-Za-z0-9` | Lecon incident NocoDB. |
-| **Colima sizing adaptatif** | 8 GB → 4 GiB ; 16 GB+ → 6+ GiB. |
+| **Secrets URL-safe** `A-Za-z0-9` | Lecon incident INC-01. |
+| **Colima sizing** | 2 CPU / 3 Go sans NocoDB ; 4 Go si la stack est chargee. |
 | **Volumes Docker nommes** | Backup unifiee, pas de bind-mounts pour les donnees. |
 | **`SPARK_PREFIX` ≠ "Spark"** | La kit = Spark, le prefixe par-site = slug client libre. |
+
+---
+
+## Lots a venir (apres le lot 3)
+
+Hors du lot 3, a planifier :
+
+- **Option `ui` (Mathesar)** : interface de consultation/edition de la base `spark`, en profil optionnel. Decision du proprietaire : option future, pas dans le kit par defaut.
+- **DATA.md** : guide de la couche donnees (roles, schema, convention de migrations, credentials n8n `app_rw` / `app_ro`).
+- **`deploy/sql/migrate.sh`** : rejeu des migrations SQL sous `spark_owner`.
+- **Migration des sites existants** : script de sortie de NocoDB pour un site qui l'utilise (export des tables vers `spark`, bascule du compose, retrait du vhost `-db` et du DNS). Tant qu'il n'existe pas, un tel site garde son compose.
+- **PostgreSQL 18** : montee majeure, fiche `UPGRADES.md` dediee (reglages `command` de Postgres a ce moment).
+- **Depot `templates`** : retrait de la skill NocoDB, du smoke test n8n ↔ NocoDB et des playbooks `*-nocodb` au profit de la base `spark`.
+- **Reecriture complete de `CLAUDE-CODE.md`** autour de Postgres (le lot 3 n'a neutralise que ce qui devenait faux).
 
 ---
 
@@ -177,3 +191,4 @@ Chantier B — la methodologie est l'os du projet. A et C s'enrichissent naturel
 | 2026-05-11 | 0 | Separation README (guide d'installation) / ROADMAP (suivi interne) |
 | 2026-11-26 | 1 | Lot 1 : infra en source unique dans `deploy/` (compose, Caddyfile, init-db, env.example, scripts, systemd), images figees par tag + digest, `backup.sh` / `restore-test.sh` + timers, guides en `cp` au lieu de heredocs — voir `CHANGELOG.md` |
 | 2026-11-26 | 2 | Lot 2 : n8n 2.49.6 (banc + retour arriere execute), cloudflared en conteneur (profil `tunnel`), sidecar `runners` en option, healthchecks et `mem_limit` sur chaque service, snippets Caddy `securite` / `maintenance` + 404, `UPGRADES.md`, `N8N_PROXY_HOPS=2` mesure — voir `CHANGELOG.md` |
+| 2026-12-02 | 3 | Lot 3 : sortie de NocoDB (service, volume, variables, vhost `-db`, parcours sans NocoDB fondu dans `INSTALL.md`), roles Postgres `spark_owner` / `app_rw` / `app_ro`, Colima 2 CPU / 3 Go — voir `CHANGELOG.md` |

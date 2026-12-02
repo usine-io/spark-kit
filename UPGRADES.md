@@ -30,6 +30,8 @@ Regles :
 
 ## 2. Fiche n8n — 2.19.4 → 2.49.6 (et toute montee 2.x → 2.x)
 
+> **NocoDB est retire du kit depuis le lot 3 (« Sortie de NocoDB »).** Les commandes de cette fiche qui nomment `nocodb` (releve, attente de sante, retour arriere) ne valent que pour un site EXISTANT qui l'utilise encore, et qui garde son compose en attendant la migration dediee. Sur un site installe avec le kit courant, les memes commandes s'appliquent sans le service `nocodb` (trois services : `postgres`, `n8n`, `caddy`) et sans sa sonde ; les controles de `check-env.sh` portent sur `SPARK_OWNER_PASSWORD`, `APP_RW_PASSWORD` et `APP_RO_PASSWORD` au lieu des variables NocoDB. Le texte ci-dessous est conserve tel qu'il a ete banc, a titre historique.
+
 ### Ce que le banc du kit a mesure
 
 | Mesure | Valeur (banc du kit, base synthetique) |

@@ -9,6 +9,8 @@
 
 ## INC-08 — Servir la prod depuis Docker-sur-macOS (Colima) s'effondre sous charge : c'est la virtualisation, pas le dimensionnement — et l'outil natif Apple n'y change rien
 
+> Note : NocoDB est retire du kit depuis le lot 3 ; ce qui reste valable : la limite vient de la virtualisation Docker-sur-macOS (Colima est un bac a sable, pas une production), et un service qui sature un coeur sans OOM se lit en CPU avant de se lire en RAM.
+
 **Site** : anonymisé — stack Caddy + n8n + NocoDB + Postgres servie en « prod » depuis un **Mac mini** (Docker via **Colima**) pendant la préparation d'une bascule vers un serveur **Linux dédié**.
 **Sévérité** : medium (aucune panne subie ; découvert par un **benchmark de rupture** avant bascule — décision-relevant pour toute migration de plateforme)
 **Statut** : ✅ tranché — la prod doit vivre sur **Linux natif** ; le Mac reste un bac à sable de dev
@@ -48,6 +50,8 @@ Servir la prod sur un **serveur Linux natif** (Docker directement sur le noyau L
 ---
 
 ## INC-07 — 5 OOM Postgres en une journée : la falaise des Lookups se franchit en jours, et n8n ne rétablit jamais son pool
+
+> Note : NocoDB est retire du kit depuis le lot 3 ; ce qui reste valable : la falaise des Lookups (une lecture lourde sur Postgres se franchit en jours), le crash-recovery Postgres apres lequel n8n ne rouvre jamais son pool seul (redemarrer n8n), et le plafond memoire de Postgres.
 
 **Site** : anonymisé (`acme` / `acme.example`) — stack NocoDB + n8n + Postgres, VM ~3,4 GiB
 **Sévérité** : high (atelier à l'arrêt ~45 min le matin ; 4 crashs Postgres 08h04→09h04, un 5e le soir)
@@ -165,6 +169,8 @@ Signalement ~1 h après l'ouverture de l'atelier → logiciel mis hors de cause 
 ---
 
 ## INC-05 — Patch d'un workflow n8n actif par l'API : endpoint HS 2 min, puis patch fantôme
+
+> Note : NocoDB est retire du kit depuis le lot 3 ; ce qui reste valable : tout ce qui concerne le patch d'un workflow n8n actif par l'API (verifier l'effet reel, jamais le seul code de retour). Le canal REST vers NocoDB n'existe plus.
 
 **Site** : anonymisé (`acme` / `acme.example`) — pseudo-API n8n → NocoDB, canal REST v1 (pas de MCP)
 **Sévérité** : medium (un endpoint de liste consommé par 3 écrans atelier répond « Error in workflow » pendant ~2 min, en pleine journée de production ; aucune donnée corrompue)
@@ -323,6 +329,8 @@ Les distinctions instance↔gabarit (network `acme_spark` vs `spark_spark`, host
 
 ## INC-02 — MCP `nocodb-mcp` retourne Forbidden malgré un PAT valide
 
+> Note : NocoDB est retire du kit depuis le lot 3 ; l'incident n'a plus d'objet sur un site neuf. Reste valable : verifier un jeton sans l'exposer (comparer des empreintes), et ne pas supposer qu'un paquet MCP suit les versions de l'API qu'il cible.
+
 **Site** : anonymisé (site Spark avec NocoDB 2026.04.5+)
 **Sévérité** : medium (MCP NocoDB inutilisable côté agent ; CLI reste disponible)
 **Statut** : 🟡 mitigé (fallback CLI sanctionné) — fix structurel à faire (changement de package MCP)
@@ -396,6 +404,8 @@ Avant de merger, ajouter un test smoke `nc_pat` → `list_bases` dans `validate-
 ---
 
 ## INC-01 — NocoDB crashloop, 502 sur `<site>-db.<domain>`
+
+> Note : NocoDB est retire du kit depuis le lot 3 ; ce qui reste valable : les secrets generes en alphabet URL-safe (`A-Za-z0-9`, jamais `base64`), et `init-db.sh` qui ne rejoue jamais sur un volume existant (changer un mot de passe ensuite = `ALTER ROLE`).
 
 **Site** : anonymisé (1er site Spark déployé)
 **Sévérité** : medium (1 service public KO, autres services OK)

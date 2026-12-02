@@ -72,9 +72,10 @@ docker compose version
 > **Repli** : si `docker compose` n'est pas reconnu, `docker-compose` (avec un tiret) fonctionne a l'identique sur le fichier `compose.yml` du kit. Les scripts du kit essaient `docker compose` puis `docker-compose` automatiquement.
 
 ```bash
-# Demarrer Colima : 4 CPU / 4 Go minimum (la stack pose des plafonds memoire : n8n 1 Go, NocoDB 900 Mo).
-# Sur un Mac 16 Go : --memory 6
-colima start --cpu 4 --memory 4 --disk 60 --network-address --vm-type vz
+# Demarrer Colima : 2 CPU / 3 Go (la stack pose des plafonds memoire : n8n 1 Go, Postgres 512 Mo,
+# Caddy et cloudflared 128 Mo chacun ; le test de restauration nocturne ajoute un Postgres jetable).
+# Stack chargee ou grosse base : --memory 4
+colima start --cpu 2 --memory 3 --disk 60 --network-address --vm-type vz
 
 # Verifier que Docker repond
 docker info
@@ -90,7 +91,7 @@ plutil -lint ~/Library/LaunchAgents/com.spark.colima.plist
 launchctl load ~/Library/LaunchAgents/com.spark.colima.plist
 ```
 
-> Le plist demarre Colima avec `--memory 4` ; sur un Mac 16 Go, remplacer par `6` dans la copie (`~/Library/LaunchAgents/`), pas dans le kit.
+> Le plist demarre Colima avec `--cpu 2 --memory 3` ; pour une stack chargee, remplacer par `--memory 4` dans la copie (`~/Library/LaunchAgents/`), pas dans le kit.
 
 > **Chaine de demarrage apres reboot** : auto-login → session utilisateur → LaunchAgent → Colima (Docker) → conteneurs `restart: unless-stopped` (et `restart: always` pour cloudflared, profil `tunnel`). Tailscale demarre via Login Items (configure a la premiere ouverture de l'app).
 
@@ -129,10 +130,10 @@ Ce que ces copies posent :
 
 | Fichier dans `infra/` | Role |
 |---|---|
-| `compose.yml` | La stack (Postgres, n8n, NocoDB, Caddy, et cloudflared sous le profil `tunnel`), images figees par tag **et** digest, plafond memoire et healthcheck sur chaque service |
+| `compose.yml` | La stack (Postgres, n8n, Caddy, et cloudflared sous le profil `tunnel`), images figees par tag **et** digest, plafond memoire et healthcheck sur chaque service |
 | `compose.runners.yml` | Override optionnel : n8n en mode task runner externe (sidecar `runners`), profil `runners`, apres le banc d'[`UPGRADES.md`](UPGRADES.md) |
 | `env.example` | Gabarit du `.env` (toute variable lue par le compose y figure) |
-| `config/postgres/init-db.sh` | Cree les bases et utilisateurs separes (`n8n`, `nocodb`) au premier demarrage |
+| `config/postgres/init-db.sh` | Cree les bases (`n8n`, `spark`) et les roles (`n8n`, `spark_owner`, `app_rw`, `app_ro`) au premier demarrage |
 | `config/caddy/Caddyfile` | Reverse proxy interne (3 vhosts), pas de TLS (Cloudflare s'en charge) ; en-tetes de securite, journal d'acces, page de maintenance (`config/caddy/MAINTENANCE`), `404` pour tout `Host` inconnu |
 | `config/caddy/sites.d/` | Vhosts additionnels du site, un fichier `.caddy` par vhost (vide au depart), qui importent `maintenance` et `securite` |
 | `scripts/init-env.sh` | Cree le `.env` avec des secrets URL-safe (`--sync` : complete un `.env` existant) |
@@ -160,7 +161,7 @@ done
 ~/spark/infra/scripts/init-env.sh --prefix acme --domain acme.example ~/spark/infra/.env
 ```
 
-> Le script copie `env.example`, renseigne le site, genere les 6 secrets d'infrastructure (alphabet URL-safe `A-Za-z0-9` : jamais `base64`, qui produit des `+/=` incompatibles avec certaines configs) et pose `SPARK_UID`/`SPARK_GID` (votre compte : le conteneur cloudflared tournera sous cet utilisateur pour lire `~/.cloudflared`). Le fichier est cree en `600`. Les champs tunnel, sauvegarde et cles API restent vides : ils sont remplis plus loin.
+> Le script copie `env.example`, renseigne le site, genere les 7 secrets d'infrastructure (6 mots de passe et cles, plus le jeton du sidecar runner) (alphabet URL-safe `A-Za-z0-9` : jamais `base64`, qui produit des `+/=` incompatibles avec certaines configs) et pose `SPARK_UID`/`SPARK_GID` (votre compte : le conteneur cloudflared tournera sous cet utilisateur pour lire `~/.cloudflared`). Le fichier est cree en `600`. Les champs tunnel, sauvegarde et cles API restent vides : ils sont remplis plus loin.
 
 Verifier la configuration, sans afficher les secrets :
 
@@ -170,25 +171,23 @@ out=$(docker compose config -q 2>&1); [ -z "$out" ] && echo "compose: OK" || { e
 ~/spark/infra/scripts/check-env.sh
 ```
 
-`compose: OK` ne s'affiche que si `docker compose config` n'a **rien** ecrit : un avertissement `variable is not set` (code de retour 0 pourtant) est affiche a la place et la commande echoue. Compose ne dit rien d'une variable **presente mais vide** (`NOM=`) : `check-env.sh` verifie une a une celles qui doivent avoir une valeur (`SPARK_PREFIX`, `SPARK_DOMAIN`, les 6 secrets, `SPARK_UID`, `SPARK_GID`), sur la valeur resolue sans guillemets ni espaces, et affiche `OK   NOM` ou `FAIL NOM absent ou vide` (code 1), jamais la valeur. Il ne regarde que le fichier, jamais l'environnement du shell. Le `.env` est **source comme du shell** par les scripts du kit : une valeur ajoutee a la main qui contient `$`, un accent grave ou une espace va entre guillemets simples (`NOM='val eur'`).
+`compose: OK` ne s'affiche que si `docker compose config` n'a **rien** ecrit : un avertissement `variable is not set` (code de retour 0 pourtant) est affiche a la place et la commande echoue. Compose ne dit rien d'une variable **presente mais vide** (`NOM=`) : `check-env.sh` verifie une a une celles qui doivent avoir une valeur (`SPARK_PREFIX`, `SPARK_DOMAIN`, les 7 secrets, `SPARK_UID`, `SPARK_GID`), sur la valeur resolue sans guillemets ni espaces, et affiche `OK   NOM` ou `FAIL NOM absent ou vide` (code 1), jamais la valeur. Il ne regarde que le fichier, jamais l'environnement du shell. Le `.env` est **source comme du shell** par les scripts du kit : une valeur ajoutee a la main qui contient `$`, un accent grave ou une espace va entre guillemets simples (`NOM='val eur'`).
 
 > `header_up X-Forwarded-Proto https` dans le Caddyfile est obligatoire : Caddy recoit du HTTP depuis cloudflared, mais les apps doivent croire qu'elles sont en HTTPS (sinon n8n refuse les cookies securises).
 
-> **Pas de Dockerfile MCP NocoDB.** L'agent accede a NocoDB via son API v3 (PAT) en passant par le CLI bundle dans la skill `nocodb` — pas via un serveur MCP. Raison : l'ecosysteme MCP NocoDB n'est pas stable contre NocoDB 2026.04.5+ (les packages disponibles ciblent v1/v2 qui rejettent les PAT). Cf. INC-02 dans `INCIDENTS.md`.
 
 ### Points cles du compose
 
 Le `compose.yml` est commente ; l'essentiel :
 
 - Caddy ecoute sur `127.0.0.1:18080` — pas accessible depuis le reseau. Avec le profil `tunnel` (etape 4), cloudflared tourne dans le compose et vise `http://caddy:80` : le port hote ne sert plus qu'aux sondes
-- PostgreSQL cree des **utilisateurs separes** (n8n, nocodb) avec des mots de passe distincts ; `init-db.sh` ne rejoue jamais sur un volume existant
-- NocoDB utilise `NC_DB_JSON` (objet) et non `NC_DB` (URL) — evite les crashloops si le password contient des caracteres speciaux
+- PostgreSQL cree des **roles separes** : `n8n` (base `n8n`) et, pour la base metier `spark`, `spark_owner` (proprietaire, migrations), `app_rw` (SELECT/INSERT/UPDATE/DELETE, aucun DDL) et `app_ro` (SELECT seul) ; les tables creees ensuite par `spark_owner` leur sont accordees sans GRANT manuel, `PUBLIC` n'a pas `CONNECT`, `app_rw` et `app_ro` ont un `statement_timeout` ; `init-db.sh` ne rejoue jamais sur un volume existant
 - **Toutes les images sont figees par tag et digest** (jamais `:latest`) : un `pull` surprise = migration de schema sans retour arriere, et une restauration de sauvegarde exige la meme version que la source. Monter une version = la fiche d'[`UPGRADES.md`](UPGRADES.md), jamais un simple changement de tag
-- **`mem_limit` sur chaque service**, chacun par une variable du `.env` (`N8N_MEM_LIMIT` 1g, `NOCODB_MEM_LIMIT` 900m, `PG_MEM_LIMIT` 512m, `CADDY_MEM_LIMIT` 128m, `CLOUDFLARED_MEM_LIMIT` 128m) : sans plafond, une rafale d'imports pousse un service a evincer les autres. D'ou la VM Colima a 4 Go minimum. Le tas Node de n8n est borne sous son plafond (`N8N_HEAP_MB + N8N_RUNNERS_HEAP_MB + ~200 Mio <= N8N_MEM_LIMIT`, soit `608 + 192 + 200 = 1000 Mio` sous `1g` par defaut)
+- **`mem_limit` sur chaque service**, chacun par une variable du `.env` (`N8N_MEM_LIMIT` 1g, `PG_MEM_LIMIT` 512m, `CADDY_MEM_LIMIT` 128m, `CLOUDFLARED_MEM_LIMIT` 128m) : sans plafond, une rafale d'imports pousse un service a evincer les autres. D'ou la VM Colima a 3 Go (4 si la stack est chargee). Le tas Node de n8n est borne sous son plafond (`N8N_HEAP_MB + N8N_RUNNERS_HEAP_MB + ~200 Mio <= N8N_MEM_LIMIT`, soit `608 + 192 + 200 = 1000 Mio` sous `1g` par defaut)
 - **n8n** : module `insights` desactive, retention des executions a 7 jours / 150 000, task runner interne par defaut, `N8N_PROXY_HOPS=2` (Cloudflare → cloudflared → Caddy). `docker compose logs n8n` affiche au demarrage **trois lignes attendues** : `DeprecationWarning: Calling client.query() ... pg@9.0` (pilote PostgreSQL embarque), `Failed to start Python task runner in internal mode. because Python 3 is missing` (l'image n8n n'embarque pas Python : le **node Code en Python n'existe qu'avec le sidecar**, profil `runners`, option bancee dans [`UPGRADES.md`](UPGRADES.md) ; en mode interne, JavaScript seulement) et `N8N_RUNNERS_MODE -> Internal task runner mode is deprecated` (le mode externe est ce meme profil). Toute autre ligne `deprecation` est a lire
 - **Healthcheck sur chaque service** (`/healthz/readiness` pour n8n : `/healthz` ment quand la base est morte) ; `docker compose ps` affiche `(healthy)` apres 2 minutes au plus
 - Le MCP n8n n'est **pas** dans le compose — il est lance a la demande par Claude Code via `infra/scripts/mcp-n8n.sh` (voir [CLAUDE-CODE.md](CLAUDE-CODE.md)). Ca economise ~512 Mo de RAM permanente
-- Le repertoire `config/caddy/` est monte en entier : on peut remplacer le Caddyfile, poser un fichier dans `sites.d/` ou le drapeau `MAINTENANCE` puis `caddy reload`, sans redemarrer le conteneur. Les en-tetes de securite, le journal d'acces et le CORS NocoDB sont dans le Caddyfile du kit : rien a poser ; un `Host` inconnu recoit `404`
+- Le repertoire `config/caddy/` est monte en entier : on peut remplacer le Caddyfile, poser un fichier dans `sites.d/` ou le drapeau `MAINTENANCE` puis `caddy reload`, sans redemarrer le conteneur. Les en-tetes de securite, et le journal d'acces sont dans le Caddyfile du kit : rien a poser ; un `Host` inconnu recoit `404`
 
 ---
 
@@ -199,7 +198,7 @@ cd ~/spark/infra
 docker compose up -d
 ```
 
-Verifier que les services repondent via Caddy (attendre ~30 s). La sonde lit un **marqueur dans le corps** (`/healthz/readiness` de n8n, `/api/v1/health` de NocoDB) : un code `200` seul ne prouverait rien. Un `Host` inconnu doit recevoir `404`.
+Verifier que les services repondent via Caddy (attendre ~30 s). La sonde lit un **marqueur dans le corps** (`/healthz/readiness` de n8n) : un code `200` seul ne prouverait rien. Un `Host` inconnu doit recevoir `404`.
 
 ```bash
 cd ~/spark/infra
@@ -215,14 +214,15 @@ cd ~/spark/infra
     esac
   }
   probe n8n /healthz/readiness '"status":"ok"'
-  probe db  /api/v1/health '"message":"OK"'
   code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: inconnu.${SPARK_DOMAIN}" "http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}/")
+  code_db=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: ${SPARK_PREFIX}-db.${SPARK_DOMAIN}" "http://127.0.0.1:${SPARK_HOST_HTTP_PORT:-18080}/")
+  [ "$code_db" = 404 ] && echo "  -db (ancien vhost) -> 404 OK" || echo "  -db -> $code_db FAIL (attendu 404)"
   [ "$code" = 404 ] && echo "  Host inconnu -> 404 OK" || echo "  Host inconnu -> $code FAIL (attendu 404)"
 )
 docker compose ps --format "table {{.Name}}\t{{.Image}}\t{{.Status}}"
 ```
 
-A ce stade, les services tournent et repondent via Caddy sur `127.0.0.1:18080`, mais ne sont pas encore accessibles depuis l'exterieur. La colonne `IMAGE` affiche chaque image **tag suivi du digest** (`postgres:16.16-alpine@sha256:...`, `n8nio/n8n:2.49.6@sha256:...`), telle que le compose la fige ; la colonne `STATUS` passe a `(healthy)` pour les quatre services en 2 minutes au plus. L'etape suivante ouvre l'acces HTTPS via le tunnel.
+A ce stade, les services tournent et repondent via Caddy sur `127.0.0.1:18080`, mais ne sont pas encore accessibles depuis l'exterieur. La colonne `IMAGE` affiche chaque image **tag suivi du digest** (`postgres:16.16-alpine@sha256:...`, `n8nio/n8n:2.49.6@sha256:...`), telle que le compose la fige ; la colonne `STATUS` passe a `(healthy)` pour les trois services en 2 minutes au plus. L'etape suivante ouvre l'acces HTTPS via le tunnel.
 
 ---
 
@@ -232,16 +232,15 @@ Le tunnel Cloudflare cree une connexion sortante securisee entre le Mac et le re
 
 **Pre-requis** : le domaine utilise (`SPARK_DOMAIN`) doit avoir ses **nameservers pointes vers Cloudflare** (zone active sur le dashboard CF). C'est ce qui permet a Cloudflare de gerer le TLS et les DNS automatiquement.
 
-Cette etape va creer **trois sous-domaines** sur ce domaine :
+Cette etape va creer **deux sous-domaines** sur ce domaine :
 
 | Sous-domaine | Service | Acces |
 |--------------|---------|-------|
 | `<prefix>-n8n.<domain>` | Editeur n8n | Builder uniquement |
 | `<prefix>-app.<domain>` | Webhooks + apps metier statiques | Equipes |
-| `<prefix>-db.<domain>` | NocoDB | Equipes |
 
 ```
-Internet → Cloudflare Edge (HTTPS) → tunnel chiffre → cloudflared (conteneur) → caddy:80 → n8n/NocoDB
+Internet → Cloudflare Edge (HTTPS) → tunnel chiffre → cloudflared (conteneur) → caddy:80 → n8n
 ```
 
 ### 4.1 — Authentification Cloudflare (une seule fois)
@@ -282,7 +281,7 @@ cd ~/spark/infra
 docker compose --profile tunnel run --rm --no-deps cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
 ```
 
-Attendu : `config.yml ecrit (container) : tunnel <UUID>, ingress -> http://caddy:80`, le fichier (trois `hostname` vers `http://caddy:80`, `credentials-file: /etc/cloudflared/<UUID>.json` : chemin **dans** le conteneur, `http_status:404` final), puis `Validating rules from /etc/cloudflared/config.yml` et `OK` (`--profile tunnel` parce que le profil n'est pas encore dans le `.env`). Le pattern single-level (`acme-n8n.acme.example`) est obligatoire pour profiter du Universal SSL gratuit de CF. Le script se relance apres tout changement du `.env` (`--check` dit si le fichier est a jour) ; les vhosts ajoutes dans `sites.d/` s'y ajoutent par `SPARK_TUNNEL_EXTRA_HOSTS='nom.complet.acme.example'` dans le `.env`.
+Attendu : `config.yml ecrit (container) : tunnel <UUID>, ingress -> http://caddy:80`, le fichier (deux `hostname` vers `http://caddy:80`, `credentials-file: /etc/cloudflared/<UUID>.json` : chemin **dans** le conteneur, `http_status:404` final), puis `Validating rules from /etc/cloudflared/config.yml` et `OK` (`--profile tunnel` parce que le profil n'est pas encore dans le `.env`). Le pattern single-level (`acme-n8n.acme.example`) est obligatoire pour profiter du Universal SSL gratuit de CF. Le script se relance apres tout changement du `.env` (`--check` dit si le fichier est a jour) ; les vhosts ajoutes dans `sites.d/` s'y ajoutent par `SPARK_TUNNEL_EXTRA_HOSTS='nom.complet.acme.example'` dans le `.env`.
 
 **Seulement maintenant**, activer le profil :
 
@@ -298,7 +297,6 @@ Attendu : `OK   COMPOSE_PROFILES coherent (tunnel)`. `COMPOSE_PROFILES=tunnel` f
 ```bash
 cloudflared tunnel route dns spark-acme acme-n8n.acme.example
 cloudflared tunnel route dns spark-acme acme-app.acme.example
-cloudflared tunnel route dns spark-acme acme-db.acme.example
 ```
 
 ### 4.6 — Lancer le connecteur
@@ -322,10 +320,9 @@ Attendu : `spark-cloudflared-1` `Up` (pas `Restarting`) et `{"status":200,"ready
 ```bash
 curl -sI https://acme-n8n.acme.example | head -5
 curl -sI https://acme-app.acme.example | head -5
-curl -sI https://acme-db.acme.example | head -5
 ```
 
-Les trois doivent repondre en HTTPS avec un status 200 ou 302.
+Les deux doivent repondre en HTTPS avec un status 200 ou 302.
 
 ### 4.7 — Test de reboot
 
@@ -358,7 +355,6 @@ curl -s -m 5 http://127.0.0.1:2000/ready; echo
     case "$body" in *"$3"*) printf "  %-6s OK\n" "-$1" ;; *) printf "  %-6s FAIL (%s)\n" "-$1" "$2" ;; esac
   }
   probe n8n /healthz/readiness '"status":"ok"'
-  probe db  /api/v1/health '"message":"OK"'
 
   echo "=== Tunnel ==="
   curl -sI "https://${SPARK_PREFIX}-n8n.${SPARK_DOMAIN}" | head -1
@@ -368,7 +364,7 @@ echo "=== Tailscale ==="
 /Applications/Tailscale.app/Contents/MacOS/Tailscale status --json 2>/dev/null | jq -r '.Self.Online' && echo "OK" || echo "FAIL"
 ```
 
-Attendu : `OK` sous `=== Colima ===` et sous `=== Tailscale ===`, 5 conteneurs `Up` sous `=== Containers ===` (`spark-cloudflared-1` compris, les quatre autres `(healthy)` au bout de 2 minutes), `{"status":200,"readyConnections":4,...}` sous `=== Tunnel (connecteur) ===`, `-n8n   OK` et `-db    OK` sous `=== Caddy → services ===`, et une ligne de statut (`HTTP/2 200` ou `302`) sous `=== Tunnel ===`. Avant l'etape 4 : 4 conteneurs, et rien sous les deux blocs `Tunnel` (normal). Si Colima manque, verifier le LaunchAgent avec `launchctl list | grep spark` ; si un conteneur manque, `docker compose logs <service>`.
+Attendu : `OK` sous `=== Colima ===` et sous `=== Tailscale ===`, 4 conteneurs `Up` sous `=== Containers ===` (`spark-cloudflared-1` compris, les trois autres `(healthy)` au bout de 2 minutes), `{"status":200,"readyConnections":4,...}` sous `=== Tunnel (connecteur) ===`, `-n8n   OK` sous `=== Caddy → services ===`, et une ligne de statut (`HTTP/2 200` ou `302`) sous `=== Tunnel ===`. Avant l'etape 4 : 3 conteneurs, et rien sous les deux blocs `Tunnel` (normal). Si Colima manque, verifier le LaunchAgent avec `launchctl list | grep spark` ; si un conteneur manque, `docker compose logs <service>`.
 
 ---
 
@@ -378,22 +374,19 @@ Attendu : `OK` sous `=== Colima ===` et sous `=== Tailscale ===`, 5 conteneurs `
 |---------|-----|-------------|
 | **n8n** (editeur) | `https://<prefix>-n8n.<domain>` | Creer le compte owner au premier acces |
 | **n8n** (webhooks + apps) | `https://<prefix>-app.<domain>` | Pas de login — sert les webhooks et les apps metier statiques |
-| **NocoDB** | `https://<prefix>-db.<domain>` | Creer le compte admin au premier acces |
 
 Au premier acces, n8n demande de creer un compte owner. Ce compte est le seul admin — noter l'email et le mot de passe.
 
 ### Obtenir les cles API
 
 1. **n8n** : Settings > API > Create API Key → copier la valeur
-2. **NocoDB** : Team & Settings > Tokens > Add New Token → copier la valeur **immediatement** (NocoDB ne la re-affiche jamais)
 
-Ecrire les deux tokens dans le `.env` :
+Ecrire la cle dans le `.env` :
 
 ```bash
 nano ~/spark/infra/.env
-# Remplir les lignes :
+# Remplir la ligne :
 #   N8N_API_KEY=<cle copiee>
-#   NOCODB_API_TOKEN=<token copie>
 ```
 
 Puis relancer la stack :
@@ -401,8 +394,6 @@ Puis relancer la stack :
 ```bash
 cd ~/spark/infra && docker compose up -d
 ```
-
-Le token NocoDB est lu depuis `.env` par le CLI au runtime (pas besoin de restart).
 
 Les secrets des systemes metier (API keys, tokens des logiciels de l'entreprise) seront ensuite stockes dans **n8n > Settings > Credentials** — chiffres en base par `N8N_ENCRYPTION_KEY`, jamais en clair dans des fichiers.
 
@@ -422,9 +413,9 @@ La stack cœur ci-dessus est un prototype joignable. Deux briques optionnelles, 
 
 ### Brique securite — authentification et durcissement · ~60-90 min
 
-Recommande des qu'on y met de la donnee reelle : sans elle, les pages de login n8n/NocoDB et les webhooks/ecrans exposes sont publics (devinables via certificate transparency / scan DNS).
+Recommande des qu'on y met de la donnee reelle : sans elle, la page de login n8n et les webhooks/ecrans exposes sont publics (devinables via certificate transparency / scan DNS).
 
-- **Couvre** : Cloudflare Access devant `-n8n`/`-app`/`-db`. Les en-tetes de securite Caddy (HSTS sans `preload`, X-Frame...), le journal d'acces et l'override CORS NocoDB sont **deja poses par le Caddyfile du kit** (valeurs dans [`SECURITY.md`](SECURITY.md) §2.2 et §2.3) : les verifier avec `curl -sI -H "Host: acme-n8n.acme.example" http://127.0.0.1:18080/ | grep -iE "strict|x-frame|x-content|referrer|permissions"`.
+- **Couvre** : Cloudflare Access devant `-n8n`/`-app` (et tout vhost de `sites.d/`). Les en-tetes de securite Caddy (HSTS sans `preload`, X-Frame...) et le journal d'acces sont **deja poses par le Caddyfile du kit** (valeurs dans [`SECURITY.md`](SECURITY.md) §2.2) : les verifier avec `curl -sI -H "Host: acme-n8n.acme.example" http://127.0.0.1:18080/ | grep -iE "strict|x-frame|x-content|referrer|permissions"`.
 - **Options Cloudflare a prendre** : compte **Zero Trust** activé (Free, ≤50 users) ; un **IdP** (Entra ID M365 / Google) **ou** **One-time PIN** par email (zero config) ; un **Service Token** par machine qui doit franchir Access (CLI host, callback SaaS) — rotation 90j ; (recommande) **WAF + Rate Limiting** sur la zone.
 - **Reversible a 100%** : supprimer l'application Access = retour immediat a l'etat non protege, aucun impact tunnel/DNS.
 - **Doc** : standard [`SECURITY.md`](SECURITY.md), runbook pas-a-pas [`templates/docs/cf-access.md`](https://github.com/spark-kit/templates/blob/main/docs/cf-access.md), step [`setup-skeleton/03-securite-cf-access/`](https://github.com/spark-kit/templates/tree/main/setup-skeleton/03-securite-cf-access).
@@ -450,6 +441,8 @@ grep '^# public key:' ~/spark-backup.key  # -> BACKUP_AGE_RECIPIENT=age1... dans
 
 ## Mettre a jour la stack depuis le kit
 
+> **Site EXISTANT qui utilise NocoDB : ne PAS prendre ce lot tel quel.** Le `compose.yml` du kit ne contient plus NocoDB : le recopier sur un tel site lui retirerait le service, et le Caddyfile du kit n'a plus son vhost `-db`. Ce site **garde son compose** (ne pas recopier `compose.yml`, `config/caddy/Caddyfile`, `config/postgres/init-db.sh`, `env.example`, ni les scripts, qui supposent la base `spark`) jusqu'a la migration dediee (lot a venir « migration des sites existants »).
+
 ```bash
 cd ~/spark/spark-kit && git pull --ff-only
 diff -u ~/spark/infra/compose.yml ~/spark/spark-kit/deploy/compose.yml
@@ -462,19 +455,15 @@ diff -ru ~/spark/infra/scripts ~/spark/spark-kit/deploy/scripts
 
 Les seules differences attendues sont celles que le site a faites lui-meme (fichiers `sites.d/`, drapeau `MAINTENANCE`) ; les scripts ne se modifient pas sur le site : `diff -ru` sur `scripts/` doit etre vide apres recopie (`cp ~/spark/spark-kit/deploy/scripts/*.sh ~/spark/infra/scripts/ && chmod +x ~/spark/infra/scripts/*.sh`) ; un `.env` qui n'a pas une variable nouvelle se complete par `~/spark/infra/scripts/init-env.sh --sync ~/spark/infra/.env`. Un changement de tag d'image est une **montee de version** : suivre la fiche d'[`UPGRADES.md`](UPGRADES.md) (sur un Mac, sans le drapeau `/opt/spark/MAINTENANCE`, seulement `config/caddy/MAINTENANCE`). Pour verifier le kit lui-meme avant de l'appliquer : `~/spark/spark-kit/deploy/scripts/selftest-install.sh --up` (projet separe `spark-selftest`, port 18090, detruit a la fin).
 
-> **Site installe avec une version anterieure du guide** (fichiers recopies a la main) : l'arborescence etait `~/spark/infra/docker-compose.yml`, `~/spark/infra/config/Caddyfile` (fichier monte seul), NocoDB en `:latest` ; ni `env.example`, ni `scripts/`, ni `sites.d/`. Transition, stack en marche, apres un `docker compose exec -T postgres pg_dumpall -U postgres | gzip > ~/pg_dumpall-avant-transition.sql.gz` : faire les copies de l'etape 2 (chemins nouveaux ; seul `config/postgres/init-db.sh` est remplace, sans effet sur un volume existant) ; reporter dans `config/caddy/Caddyfile` et `compose.yml` ce que le site avait ajoute ; lire `diff -u docker-compose.yml compose.yml` (attendu : digests, `postgres:16-alpine` → `16.16-alpine`, `caddy:2-alpine` → `2.11.9-alpine`, `nocodb:latest` → `2026.04.5`, `mem_limit`, montage du repertoire `./config/caddy`, commentaires — tout autre ecart est une anomalie ; si le site servait un NocoDB plus recent que `2026.04.5`, **ne pas** redescendre : garder son tag et le figer avec `pin-digests.sh`) ; `docker compose -f compose.yml up -d` (memes volumes, meme projet `spark` : aucune donnee ne bouge), sondes de l'etape 3, puis ranger `docker-compose.yml` et l'ancien `config/Caddyfile` hors de `infra/`.
+> **Site installe avec un kit anterieur** (fichiers recopies a la main, base metier hors du kit) : ne pas appliquer ce guide par-dessus. La transition est un lot a part ; le site garde son compose en attendant.
 
 ---
 
 ## Depannage
 
-### NocoDB ne demarre pas (502 / crashloop)
+### Une application ne peut pas ecrire ou creer une table dans `spark`
 
-**Symptome** : NocoDB redemarre en boucle, Caddy renvoie 502.
-
-**Cause probable** : le mot de passe PostgreSQL contient des caracteres speciaux (`+`, `/`, `=`, `&`, `%`).
-
-**Solution** : verifier que `NC_DB_JSON` est utilise (pas `NC_DB`). Regenerer le password avec des caracteres URL-safe uniquement (`A-Za-z0-9`) — `init-env.sh` le fait.
+**Cause** : c'est voulu. `app_rw` ecrit les donnees, `app_ro` les lit, aucun des deux ne fait de DDL ; les tables se creent avec `spark_owner`, et sont accordees a `app_rw`/`app_ro` sans GRANT manuel.
 
 ### Containers en restart loop silencieux
 
@@ -489,7 +478,7 @@ docker run --rm alpine free -h
 Si `available` < 200 MB → redimensionner :
 ```bash
 colima stop
-colima start --cpu 4 --memory 6 --disk 60 --network-address --vm-type vz
+colima start --cpu 2 --memory 4 --disk 60 --network-address --vm-type vz
 ```
 
 ### Un volume monte est un repertoire vide

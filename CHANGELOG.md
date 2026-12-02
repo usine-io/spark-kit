@@ -2,7 +2,27 @@
 
 Une entree par lot de mise a jour. Les versions d'images sont celles de `deploy/compose.yml` (tag + digest).
 
+## Lot 3 — Sortie de NocoDB
+
+> **Un site EXISTANT qui utilise NocoDB ne prend PAS ce lot tel quel.** Le `compose.yml` du kit ne contient plus NocoDB : le recopier supprimerait le service sur ce site, et le Caddyfile du kit n'a plus de vhost `-db`. Ce site garde son compose jusqu'a la migration dediee (lot futur « migration des sites existants », voir `ROADMAP.md`). Ce lot vaut pour les installations neuves et les sites sans NocoDB.
+
+**Retire** : le service `nocodb`, le volume `nocodb_data`, les variables `NOCODB_*` et `NC_*` (`NOCODB_DB_PASSWORD`, `NC_AUTH_JWT_SECRET`, `NOCODB_MEM_LIMIT`, `NOCODB_API_TOKEN`), la base et l'utilisateur `nocodb` d'`init-db.sh`, le vhost `-db` du Caddyfile (une requete `-db` tombe sur l'attrape-tout : `404` avec les en-tetes du kit) et son CORS, le healthcheck et le `mem_limit` NocoDB, l'ingress et le DNS `-db` de `tunnel-config.sh`, `deploy/compose.sans-nocodb.yml` et `INSTALL-SANS-NOCODB.md` (un seul parcours par plateforme).
+
+**Ajoute**
+
+- `deploy/config/postgres/init-db.sh` : base `spark` proprietaire `spark_owner` ; roles `app_rw` (SELECT/INSERT/UPDATE/DELETE, aucun DDL) et `app_ro` (SELECT seul) ; `ALTER DEFAULT PRIVILEGES` pour que les tables et sequences creees par `spark_owner` soient accordees a `app_rw` et `app_ro` sans GRANT manuel ; `CONNECT` et `TEMP` retires a `PUBLIC` sur `n8n` et `spark` ; `statement_timeout` de 30 s sur `app_rw` et `app_ro`.
+- `deploy/env.example`, `init-env.sh` (generation, `--sync` compris), `check-env.sh` : `SPARK_OWNER_PASSWORD`, `APP_RW_PASSWORD`, `APP_RO_PASSWORD`.
+- `restore-test.sh` verifie la base `spark` et les trois roles dans la copie ; `selftest-install.sh --up` rejoue les droits (lecture, ecriture, DDL refuse, table creee plus tard, `PUBLIC` sans `CONNECT`) et le `404` de l'ancien `-db`.
+
+**Change** : `INSTALL.md` (macOS) et `INSTALL-LINUX.md` sont sans NocoDB (trois conteneurs, quatre avec le tunnel, deux sous-domaines `-n8n` et `-app`). Colima macOS passe de 4 CPU / 4 Go a **2 CPU / 3 Go** (`deploy/macos/launchd/com.spark.colima.plist` compris). `SECURITY.md` : la section CORS NocoDB devient « Roles et droits Postgres ». `UPGRADES.md`, `INCIDENTS.md`, `CLAUDE-CODE.md` : ce qui devient faux est signale ou neutralise, l'historique n'est pas reecrit.
+
+**Mesure du banc** (VM Debian 12, 4 vCPU / 8 Go, guide Linux suivi a la lettre) : memoire utilisee au repos environ 0,9 Go contre environ 1,25 Go sur la stack avec NocoDB du lot precedent (somme des conteneurs : environ 0,58 Go contre environ 0,85 Go), `selftest-install.sh --up` a 0 echec, smoke test n8n → Postgres (credential `app_rw`, workflow importe et execute par la CLI n8n, insertion puis relecture), `backup.sh` puis `restore-test.sh` verts, reprise par systemd apres redemarrage de la VM.
+
+**Non inclus (lots suivants)** : option `ui` (Mathesar), PostgREST, `DATA.md`, `deploy/sql/migrate.sh`, migration des sites NocoDB existants, PostgreSQL 18, depot `templates`, reecriture complete de `CLAUDE-CODE.md`.
+
 ## Hors lot — Variante macOS sans NocoDB
+
+> Remplacee par le lot 3 : NocoDB est retire du kit, l'override et ce guide n'existent plus.
 
 **Ajoute**
 

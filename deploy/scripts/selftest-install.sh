@@ -16,9 +16,12 @@
 #            les scripts passes a shellcheck s'il est installe (sinon une ligne INFO, pas un echec).
 #   --up     demarre ensuite la stack sous le projet compose `spark-selftest` (port hote 18090),
 #            verifie que cloudflared et runners ne demarrent PAS sans profil, attend que -n8n
-#            (/healthz/readiness) et -db repondent via Caddy avec un MARQUEUR dans le corps, que les
-#            quatre services deviennent `healthy`, qu'un Host inconnu recoit 404, que les en-tetes de
-#            securite sont la sur chaque vhost (et le CORS de -db) ET sur les reponses d'erreur (404
+#            (/healthz/readiness) repond via Caddy avec un MARQUEUR dans le corps, que les
+#            trois services deviennent `healthy` (postgres, n8n, caddy), qu'un Host inconnu et l'ancien
+#            vhost -db recoivent 404, que les roles Postgres tiennent leurs droits (app_ro
+#            lit sans ecrire ; app_rw ecrit sans DDL ; une table creee par spark_owner est accordee
+#            sans GRANT ; PUBLIC sans CONNECT sur spark et n8n), que les en-tetes de
+#            securite sont la sur chaque vhost ET sur les reponses d'erreur (404
 #            de l'attrape-tout, 404 de file_server sur -app : sans `Server: Caddy`), que le drapeau
 #            MAINTENANCE donne 503 partout puis se retire, que le journal d'acces s'ecrit, que la
 #            config cloudflared generee passe `cloudflared tunnel ingress validate`, que le sidecar
@@ -212,12 +215,12 @@ profile_case "COMPOSE_FILE sans profil runners" "$(printf 'COMPOSE_PROFILES=\nCO
 profile_case "runners avec COMPOSE_FILE" "$(printf 'COMPOSE_PROFILES=runners\nCOMPOSE_FILE=compose.yml:compose.runners.yml')" 0 "COMPOSE_PROFILES coherent (runners)"
 rm -f "$work/env-prof"
 # init-env.sh --sync : ajoute les variables nouvelles ET la ligne commentee #COMPOSE_FILE a un .env qui ne l'a pas.
-grep -v -E '^#?(COMPOSE_FILE|NOCODB_MEM_LIMIT)=' "$INFRA/.env" > "$work/env-sync"
-if out="$("$INFRA/scripts/init-env.sh" --sync "$work/env-sync" 2>&1)" && grep -q '^NOCODB_MEM_LIMIT=900m$' "$work/env-sync" \
+grep -v -E '^#?(COMPOSE_FILE|APP_RO_PASSWORD)=' "$INFRA/.env" > "$work/env-sync"
+if out="$("$INFRA/scripts/init-env.sh" --sync "$work/env-sync" 2>&1)" && grep -q '^APP_RO_PASSWORD=.' "$work/env-sync" \
    && grep -q '^#COMPOSE_FILE=compose.yml:compose.runners.yml$' "$work/env-sync" && [ "$(grep -c '^#\{0,1\}COMPOSE_FILE=' "$work/env-sync")" -eq 1 ]; then
   ok "init-env.sh --sync : $out"
 else
-  fail "init-env.sh --sync : « $out » (NOCODB_MEM_LIMIT ou #COMPOSE_FILE non ajoutes)"
+  fail "init-env.sh --sync : « $out » (APP_RO_PASSWORD ou #COMPOSE_FILE non ajoutes)"
 fi
 if out="$("$INFRA/scripts/init-env.sh" --sync "$work/env-sync" 2>&1)" && printf '%s' "$out" | grep -q 'deja a jour'; then ok "init-env.sh --sync rejoue : $out"; else fail "init-env.sh --sync rejoue : « $out »"; fi
 rm -f "$work/env-sync"
@@ -296,8 +299,8 @@ case "$rc:$out" in 2:*"identifiants du tunnel absents"*) ok "sans <id>.json : re
 printf '{}' > "$work/cfd/$tunnel_id.json"
 if out="$("$work/tunnel-infra/scripts/tunnel-config.sh" 2>&1)" && [ -f "$work/cfd/config.yml" ] \
    && grep -q "service: http://caddy:80" "$work/cfd/config.yml" && grep -q "credentials-file: /etc/cloudflared/$tunnel_id.json" "$work/cfd/config.yml" \
-   && [ "$(grep -c "hostname: $PREFIX-" "$work/cfd/config.yml")" -eq 3 ]; then
-  ok "config.yml (conteneur) : 3 ingress vers caddy:80, credentials sous /etc/cloudflared/"
+   && [ "$(grep -c "hostname: $PREFIX-" "$work/cfd/config.yml")" -eq 2 ]; then
+  ok "config.yml (conteneur) : 2 ingress vers caddy:80, credentials sous /etc/cloudflared/"
 else
   fail "config.yml (conteneur) : $out"
 fi
@@ -338,13 +341,12 @@ if [ "$up" -eq 1 ]; then
     fail "-$svc ne repond pas via Caddy ($path, corps : '${body:0:80}')"
   }
   wait_marker n8n /healthz/readiness '"status":"ok"'
-  wait_marker db /api/v1/health '"message":"OK"'
   # Fichier de sites.d/ reellement servi (pas seulement valide)
   wait_marker selftest / selftest
   # Attrape-tout : Host inconnu -> 404 (plus jamais 200 et corps vide)
   unknown="$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: nope.$DOMAIN" "http://127.0.0.1:$PORT/" 2>/dev/null || printf '000')"
   if [ "$unknown" = "404" ]; then ok "Host inconnu -> 404"; else fail "Host inconnu -> $unknown, attendu 404"; fi
-  # En-tetes de securite (snippet securite) sur chaque vhost, X-Frame-Options selon le vhost, CORS sur -db.
+  # En-tetes de securite (snippet securite) sur chaque vhost, X-Frame-Options selon le vhost.
   # Les reponses d'ERREUR aussi (SECURITY.md §2.2 vaut pour toute reponse) : 404 de l'attrape-tout, 404
   # de file_server sur -app (/apps/<absent>) : Caddy n'applique pas un bloc `header` differe a une erreur,
   # le kit les pose dans handle_errors ; sans cela, `Server: Caddy` sortait et les en-tetes manquaient.
@@ -360,7 +362,7 @@ if [ "$up" -eq 1 ]; then
   # xfo_of : valeur(s) de X-Frame-Options dans des en-tetes bruts, jointes par `+` s'il y en a plusieurs
   # (chaque extraction se termine par `|| true` : un en-tete absent est un FAIL affiche, pas un arret du script)
   xfo_of() { printf '%s' "$1" | { grep -i '^x-frame-options:' || true; } | tr -d '\r' | awk '{print $2}' | tr '\n' '+' | sed 's/+$//'; }
-  for svc in n8n app db selftest; do
+  for svc in n8n app selftest; do
     check_headers "-$svc" "$(headers_of "$svc" /)"
   done
   h_unknown="$(curl -s -m 10 -D - -o /dev/null -H "Host: nope.$DOMAIN" "http://127.0.0.1:$PORT/" 2>/dev/null || true)"
@@ -375,18 +377,20 @@ if [ "$up" -eq 1 ]; then
   if [ "$xfo_n8n" = "DENY" ] && [ "$xfo_app" = "SAMEORIGIN" ]; then ok "X-Frame-Options : DENY sur -n8n, SAMEORIGIN sur -app"; else fail "X-Frame-Options : -n8n « $xfo_n8n », -app « $xfo_app »"; fi
   xfo_unknown="$(xfo_of "$h_unknown")"; xfo_app404="$(xfo_of "$h_app404")"
   if [ "$xfo_unknown" = "DENY" ] && [ "$xfo_app404" = "DENY" ]; then ok "X-Frame-Options : DENY sur les deux reponses 404 (attrape-tout, file_server)"; else fail "X-Frame-Options sur les erreurs : attrape-tout « $xfo_unknown », file_server « $xfo_app404 » (attendu DENY)"; fi
-  acao="$(headers_of db /api/v1/health | { grep -i '^access-control-allow-origin:' || true; } | tr -d '\r' | awk '{print $2}' | tr '\n' '+' | sed 's/+$//')"
-  if [ "$acao" = "https://$PREFIX-app.$DOMAIN" ]; then ok "-db : Access-Control-Allow-Origin = https://$PREFIX-app.$DOMAIN"; else fail "-db : Access-Control-Allow-Origin « $acao »"; fi
+  # Le vhost -db n'existe plus : une requete -db tombe sur l'attrape-tout (404, en-tetes du kit, DENY).
+  db404="$(code_of db /api/v1/health)"; h_db="$(headers_of db /api/v1/health)"
+  if [ "$db404" = "404" ] && [ "$(xfo_of "$h_db")" = "DENY" ]; then ok "-db ancien vhost : 404 de l'attrape-tout, X-Frame-Options DENY"; else fail "-db ancien vhost : code $db404, X-Frame-Options « $(xfo_of "$h_db") » (attendu 404 DENY)"; fi
+  check_headers "-db ancien vhost (404 attrape-tout)" "$h_db"
   # Drapeau MAINTENANCE : 503 + Retry-After sur tous les vhosts (webhook compris), retour apres retrait.
   touch "$INFRA/config/caddy/MAINTENANCE"
   spark_compose -p "$PROJECT" exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || fail "caddy reload (MAINTENANCE pose)"
-  m="$(code_of n8n /rest/settings) $(code_of app /webhook/x -X POST) $(code_of db /api/v1/health) $(code_of selftest /) $(code_of n8n /healthz/readiness)"
+  m="$(code_of n8n /rest/settings) $(code_of app /webhook/x -X POST) $(code_of selftest /) $(code_of n8n /healthz/readiness)"
   retry="$(headers_of app / | { grep -i '^retry-after:' || true; } | tr -d '\r' | awk '{print $2}')"
-  if [ "$m" = "503 503 503 503 200" ] && [ "$retry" = "300" ]; then ok "MAINTENANCE pose : 503 sur -n8n, -app (POST /webhook), -db, sites.d, Retry-After 300 ; /healthz/readiness reste servi (200)"; else fail "MAINTENANCE pose : codes « $m » (attendu 503 503 503 503 200), Retry-After « $retry »"; fi
+  if [ "$m" = "503 503 503 200" ] && [ "$retry" = "300" ]; then ok "MAINTENANCE pose : 503 sur -n8n, -app (POST /webhook), sites.d, Retry-After 300 ; /healthz/readiness reste servi (200)"; else fail "MAINTENANCE pose : codes « $m » (attendu 503 503 503 200), Retry-After « $retry »"; fi
   rm -f "$INFRA/config/caddy/MAINTENANCE"
   spark_compose -p "$PROJECT" exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || fail "caddy reload (MAINTENANCE retire)"
-  m="$(code_of n8n /healthz/readiness) $(code_of db /api/v1/health)"
-  if [ "$m" = "200 200" ]; then ok "MAINTENANCE retire : 200 sur -n8n et -db"; else fail "MAINTENANCE retire : codes « $m »"; fi
+  m="$(code_of n8n /healthz/readiness) $(code_of selftest /)"
+  if [ "$m" = "200 200" ]; then ok "MAINTENANCE retire : 200 sur -n8n et sites.d"; else fail "MAINTENANCE retire : codes « $m »"; fi
   # Journal d'acces JSON ecrit dans le volume caddy_logs
   if spark_compose -p "$PROJECT" exec -T caddy sh -c 'test -s /var/log/caddy/access.log && head -c 400 /var/log/caddy/access.log | grep -q "\"request\""' >/dev/null 2>&1; then
     ok "journal d'acces JSON ecrit (/var/log/caddy/access.log)"
@@ -396,14 +400,43 @@ if [ "$up" -eq 1 ]; then
   # Healthchecks compose : les trois services passent healthy (start_period n8n 120 s, caddy 150 s)
   n_healthy=0
   for _ in $(seq 1 100); do
-    hs="$(spark_compose -p "$PROJECT" ps --format '{{.Service}}={{.Health}}' n8n nocodb caddy postgres 2>/dev/null | sort | tr '\n' ' ')"
+    hs="$(spark_compose -p "$PROJECT" ps --format '{{.Service}}={{.Health}}' n8n caddy postgres 2>/dev/null | sort | tr '\n' ' ')"
     # shellcheck disable=SC2086
     n_healthy="$(printf '%s\n' $hs | grep -c '=healthy$' || true)"
     case "$hs" in *unhealthy*) break ;; esac
-    [ "$n_healthy" -eq 4 ] && break
+    [ "$n_healthy" -eq 3 ] && break
     sleep 3
   done
-  if [ "$n_healthy" -eq 4 ]; then ok "healthchecks : $hs"; else fail "healthchecks : $hs"; fi
+  if [ "$n_healthy" -eq 3 ]; then ok "healthchecks : $hs"; else fail "healthchecks : $hs"; fi
+  # Roles Postgres (init-db.sh) : droits verifies par SET ROLE depuis le superutilisateur du conteneur.
+  pg() {  # base, role (ou -), SQL -> sortie, erreurs comprises
+    local db="$1" role="$2" sql="$3"
+    [ "$role" = "-" ] || sql="SET ROLE $role; $sql"
+    spark_compose -p "$PROJECT" exec -T postgres psql -U postgres -d "$db" -At -v ON_ERROR_STOP=1 -c "$sql" 2>&1 </dev/null || true
+  }
+  expect_ok() {  # libelle, base, role, SQL
+    local out; out="$(pg "$2" "$3" "$4")"
+    case "$out" in *ERROR*|*FATAL*) fail "$1 : « ${out:0:100} »" ;; *) ok "$1" ;; esac
+  }
+  expect_denied() {
+    local out; out="$(pg "$2" "$3" "$4")"
+    case "$out" in *"permission denied"*|*"must be owner"*) ok "$1" ;; *) fail "$1 : « ${out:0:100} » (attendu : permission denied)" ;; esac
+  }
+  expect_ok "spark_owner : CREATE TABLE selftest_t" spark spark_owner "CREATE TABLE selftest_t (id serial PRIMARY KEY, v text)"
+  expect_ok "app_ro : SELECT sur une table creee apres coup (sans GRANT manuel)" spark app_ro "SELECT count(*) FROM selftest_t"
+  expect_denied "app_ro : INSERT refuse" spark app_ro "INSERT INTO selftest_t (v) VALUES ('x')"
+  expect_ok "app_rw : INSERT (sequence comprise), UPDATE, DELETE sans GRANT manuel" spark app_rw "INSERT INTO selftest_t (v) VALUES ('x'); UPDATE selftest_t SET v='y'; DELETE FROM selftest_t"
+  expect_denied "app_rw : CREATE TABLE refuse" spark app_rw "CREATE TABLE selftest_x (id int)"
+  expect_denied "app_rw : ALTER TABLE refuse" spark app_rw "ALTER TABLE selftest_t ADD COLUMN z int"
+  expect_denied "app_rw : DROP TABLE refuse" spark app_rw "DROP TABLE selftest_t"
+  expect_denied "app_ro : CREATE TABLE refuse" spark app_ro "CREATE TABLE selftest_x (id int)"
+  pg spark spark_owner "DROP TABLE selftest_t" >/dev/null
+  pg postgres - "CREATE ROLE selftest_probe LOGIN" >/dev/null
+  probe_priv="$(pg postgres - "SELECT has_database_privilege('selftest_probe','spark','CONNECT') OR has_database_privilege('selftest_probe','n8n','CONNECT') OR has_database_privilege('selftest_probe','spark','TEMP') OR has_database_privilege('selftest_probe','n8n','TEMP')")"
+  pg postgres - "DROP ROLE selftest_probe" >/dev/null
+  if [ "$probe_priv" = "f" ]; then ok "PUBLIC sans CONNECT ni TEMP sur spark et n8n"; else fail "PUBLIC a des droits sur spark ou n8n (« $probe_priv »)"; fi
+  rolcfg="$(pg postgres - "SELECT string_agg(rolname || ':' || coalesce(array_to_string(rolconfig, ','), ''), ' ' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('app_rw','app_ro')")"
+  case "$rolcfg" in *"app_ro:statement_timeout="*"app_rw:statement_timeout="*) ok "statement_timeout pose sur app_rw et app_ro" ;; *) fail "statement_timeout : « $rolcfg »" ;; esac
   # Config cloudflared generee : validee par l'image du compose, sans jeton ni compte (aucun tunnel ouvert)
   cfd_image="$(spark_compose -p "$PROJECT" --profile tunnel config --images 2>/dev/null | grep '^cloudflare/cloudflared' | head -1 || true)"
   # --user comme le compose (SPARK_UID:SPARK_GID) : config.yml et <id>.json sont en 600, proprietaire = l'installateur.

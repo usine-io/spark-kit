@@ -3,7 +3,7 @@
 <!-- deploy/macos/launchd/com.spark.colima.plist : demarre Colima (Docker) a l'ouverture de session.
      Copie par le guide macOS avec substitution de __HOME__ :
        sed "s|__HOME__|$HOME|g" deploy/macos/launchd/com.spark.colima.plist > ~/Library/LaunchAgents/com.spark.colima.plist
-     Memoire : 4 Go minimum (plafonds du compose) ; sur un Mac 16 Go, remplacer 4 par 6. -->
+     Memoire : 3 Go (somme des plafonds du compose sans runners : environ 1,8 Go) ; stack chargee ou profil runners : remplacer 3 par 4 dans la copie. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
@@ -18,9 +18,9 @@
         <string>/opt/homebrew/bin/colima</string>
         <string>start</string>
         <string>--cpu</string>
-        <string>4</string>
+        <string>2</string>
         <string>--memory</string>
-        <string>4</string>
+        <string>3</string>
         <string>--disk</string>
         <string>60</string>
         <string>--network-address</string>
