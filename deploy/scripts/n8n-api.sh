@@ -9,6 +9,7 @@
 #
 # Usage : n8n-api.sh get <chemin>                 ex. get workflows?limit=50 ; get executions?limit=5
 #         n8n-api.sh post|put|patch <chemin> [<fichier JSON>]   corps lu dans le fichier, sinon sur stdin
+#                                                (stdin vide : requete sans corps, ex. post workflows/<id>/activate)
 #         n8n-api.sh delete <chemin>
 #         n8n-api.sh workflows                    liste resumee : id, actif, nom (jq requis)
 #         n8n-api.sh credential-postgres <nom> app_rw|app_ro
@@ -42,7 +43,7 @@ chmod 700 "$work"
 call() {
   local method="$1" path="${2#/}" body="${3:-}" code
   local args=(-s -m 60 -o "$work/out" -w '%{http_code}' -X "$method" -H "@$work/h" -H "Host: $SPARK_N8N_HOST" -H 'Accept: application/json')
-  if [ -n "$body" ]; then args+=(-H 'Content-Type: application/json' --data-binary "@$body"); fi
+  if [ -n "$body" ] && [ -s "$body" ]; then args+=(-H 'Content-Type: application/json' --data-binary "@$body"); fi
   code="$(curl "${args[@]}" "$BASE/$path" 2>/dev/null || printf '000')"
   case "$code" in
     2??) cat "$work/out"; [ -s "$work/out" ] && printf '\n'; return 0 ;;
