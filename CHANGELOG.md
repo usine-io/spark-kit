@@ -2,6 +2,11 @@
 
 Une entree par lot de mise a jour. Les versions d'images sont celles de `deploy/compose.yml` (tag + digest).
 
+## Hors lot — Passe sudo unique de l'enrolement d'un Mac
+
+**Ajoute**
+
+- `deploy/macos/enrolement/socle-root.sh` : la seule etape en root, tapee par l'humain (`sudo ./socle-root.sh --nom <mac>`). Sans sudo, affiche le plan (deja fait / a faire / saute, bloc par bloc) et sort en code 3 ; `--print` affiche les commandes ; confirmation `o/N` avant d'agir (`--oui` pour s'en passer). Blocs rejouables : nom de la machine, energie (jamais de veille, redemarrage apres coupure), pare-feu (mode furtif en option), SSH par cle seulement (`sshd_config.d/100-spark.conf`, ecrit **seulement** si le compte a deja une cle, valide par `sshd -t` et retire sinon, rappel d'ouvrir une seconde session avant de fermer la premiere), mises a jour de securite automatiques sans mise a niveau majeure, Command Line Tools sans fenetre, paquet Tailscale (signature verifiee : equipe `W5364U7YZB`). Ne touche jamais au partage d'ecran, a l'ouverture de session automatique, a FileVault ni aux comptes ; Homebrew reste hors root.
 ## Hors lot — Hote apps restreint, `app.d/`
 
 **Change**
