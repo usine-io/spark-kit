@@ -19,7 +19,7 @@ Un site Spark deploye expose typiquement 2 sous-domaines Cloudflare :
 **Pas joignables depuis Internet** (architecture par defaut) :
 - Postgres (reseau Docker interne uniquement)
 - Caddy bind `127.0.0.1:18080` (le tunnel CF est l'unique chemin)
-- MCP n8n (reseau Docker interne)
+- API n8n pour l'agent : `n8n-api.sh` sur le serveur, en local via Caddy, cle jamais affichee
 
 **Hors perimetre de ce document** : compromission physique du Mac, supply chain (images Docker), audit des workflows n8n eux-memes.
 

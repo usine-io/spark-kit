@@ -2,7 +2,7 @@
 # deploy/scripts/pin-digests.sh — fige chaque image d'un fichier par tag ET digest.
 #
 # Usage : pin-digests.sh [--check] [fichier]        (defaut : deploy/compose.yml)
-#   Lignes reconnues : `image: <ref>` (compose) et `<NOM>_IMAGE="<ref>"` (scripts, ex. mcp-n8n.sh).
+#   Lignes reconnues : `image: <ref>` (compose) et `<NOM>_IMAGE="<ref>"` (scripts).
 #   sans option : pour chaque image, `docker pull <repo:tag>`, releve du digest servi par le tag,
 #                 reecriture `<repo:tag>@sha256:...` EN PLACE (meme inode), diff affiche.
 #   --check     : ne modifie rien ; sortie 1 si un digest du fichier differe de celui que le tag

@@ -17,7 +17,7 @@ Ne pas recreer ici une copie du briefing : elle redivergerait. Toute amelioratio
 | `README.md` | Presentation, stack, roles, prerequis |
 | `INSTALL.md` | Installation macOS (Colima) |
 | `INSTALL-LINUX.md` | Installation Linux (serveur de production) |
-| `CLAUDE-CODE.md` | Configuration de Claude Code (skills, MCP, smoke test) |
+| `CLAUDE-CODE.md` | Configuration de Claude Code (skills, `n8n-api.sh`, smoke test) |
 | `SECURITY.md` | Standard de durcissement, modele de menace, audit recurrent |
 | `INCIDENTS.md` | Incidents transverses (`INC-NN`, numerotes dans l'ordre chronologique, sans date) |
 | `ROADMAP.md` | Roadmap du kit |
@@ -27,19 +27,19 @@ Ne pas recreer ici une copie du briefing : elle redivergerait. Toute amelioratio
 
 ## Infra : une seule source
 
-L'infra (compose et son override, Caddyfile, init-db, env.example, scripts dont `mcp-n8n.sh`, units systemd, plists launchd) vit **une seule fois** dans `deploy/`. Les guides `INSTALL.md` et `INSTALL-LINUX.md` la **copient** (`cp`, `cp -R`, `sed "s|__HOME__|$HOME|g"` pour les plists) dans l'arborescence `infra/` du site ; ils ne la recopient jamais en heredoc. La configuration cloudflared du site (`config.yml`, identifiant de tunnel) est **generee** par `deploy/scripts/tunnel-config.sh` depuis le `.env`, jamais ecrite a la main. Toute modification d'infra se fait dans `deploy/`, puis :
+L'infra (compose et son override, Caddyfile, init-db, env.example, scripts dont `n8n-api.sh`, units systemd, plists launchd) vit **une seule fois** dans `deploy/`. Les guides `INSTALL.md` et `INSTALL-LINUX.md` la **copient** (`cp`, `cp -R`, `sed "s|__HOME__|$HOME|g"` pour les plists) dans l'arborescence `infra/` du site ; ils ne la recopient jamais en heredoc. La configuration cloudflared du site (`config.yml`, identifiant de tunnel) est **generee** par `deploy/scripts/tunnel-config.sh` depuis le `.env`, jamais ecrite a la main. Toute modification d'infra se fait dans `deploy/`, puis :
 
 - `deploy/scripts/selftest-install.sh --up` (rejoue les copies des guides, `docker compose config` sans et avec profils, `caddy validate`, `caddy fmt --diff`, shellcheck, `check-env.sh` dont la coherence des profils, `init-env.sh --sync`, `tunnel-config.sh`, `up`, sondes par marqueur, Host inconnu et ancien `-db` → 404, droits des roles Postgres, en-tetes sur les vhosts et sur les reponses d'erreur (ni `Server`, ni `X-Powered-By`, ni `Via` ; `X-Frame-Options: DENY` sur toute erreur), drapeau `MAINTENANCE`, healthchecks, profil `runners`, `down -v`) ;
-- `deploy/scripts/pin-digests.sh --check deploy/compose.yml` et `--check deploy/scripts/mcp-n8n.sh` (les digests sont ceux que les tags servent) ;
+- `deploy/scripts/pin-digests.sh --check deploy/compose.yml` (les digests sont ceux que les tags servent) ;
 - `shellcheck -x deploy/scripts/*.sh deploy/config/postgres/init-db.sh` ;
 - `docker run --rm -v "$PWD/deploy/config/caddy:/etc/caddy:ro" caddy:<tag du compose> caddy fmt --diff /etc/caddy/Caddyfile` : le Caddyfile reste au format `caddy fmt` (tabulations). Critere : la sortie ne contient **aucune ligne commencant par `+` ou `-`** (la commande peut sortir en code 0 ou non selon la version, seul le diff compte) ;
 - relire les guides pour que chaque chemin cite existe dans `deploy/` ;
 - chaque script repond a `--help` par son en-tete complet (tout le bloc de commentaires de tete) et sort en 0 ;
 - `deploy/linux/systemd/spark-cloudflared.service` (variante hote) : la garde « un seul connecteur » est `ExecCondition=` → `scripts/cloudflared-host-guard.sh` (profil `tunnel` dans le `.env` ou conteneur `spark-cloudflared-1` existant, meme arrete → unit `inactive` sans boucle `Restart=`), sorties dans le journal (`journalctl -u`). Toute modification se verifie sur une VM avec le test du reboot a deux connecteurs (`INSTALL-LINUX.md`, encart de 4.6).
 
-**Seule exception toleree au « jamais de heredoc »** : `.mcp.json`, fichier local de Claude Code (`CLAUDE-CODE.md`). Tout le reste, scripts, plists et config cloudflared compris, vit dans `deploy/` ou en est genere.
+**Aucune exception au « jamais de heredoc »** : scripts, plists et config cloudflared compris, tout vit dans `deploy/` ou en est genere (le `.mcp.json` du MCP n8n a disparu avec lui).
 
-Les images sont figees par tag **et** digest, dans le compose comme dans `mcp-n8n.sh` ; jamais `:latest` (`pin-digests.sh` refuse une image sans tag ou en `:latest`). Une montee de version = changement de tag volontaire + `pin-digests.sh` + fiche d'`UPGRADES.md` bancee (banc sur copie, retour arriere execute une fois) + entree dans `CHANGELOG.md`. Les tags `n8nio/n8n` et `n8nio/runners` changent ensemble.
+Les images sont figees par tag **et** digest, dans le compose ; jamais `:latest` (`pin-digests.sh` refuse une image sans tag ou en `:latest`). Une montee de version = changement de tag volontaire + `pin-digests.sh` + fiche d'`UPGRADES.md` bancee (banc sur copie, retour arriere execute une fois) + entree dans `CHANGELOG.md`. Les tags `n8nio/n8n` et `n8nio/runners` changent ensemble.
 
 ## Depot public : anonymisation
 

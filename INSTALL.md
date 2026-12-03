@@ -141,8 +141,8 @@ Ce que ces copies posent :
 | `scripts/n8n-releve.sh`, `scripts/restore-n8n.sh` | Releve avant/apres et retour arriere d'une montee de version n8n ([`UPGRADES.md`](UPGRADES.md)) |
 | `scripts/check-env.sh` | Verifie, par nom et sans afficher de valeur, que les variables obligatoires du `.env` sont renseignees |
 | `scripts/backup.sh`, `scripts/restore-test.sh` | Sauvegarde et test de restauration (voir « Aller plus loin »), un seul exemplaire de chacun a la fois (verrou) |
-| `scripts/pin-digests.sh` | Releve ou controle les digests des images (compose et `mcp-n8n.sh`) |
-| `scripts/mcp-n8n.sh` | Lance le serveur MCP n8n a la demande pour Claude Code (image figee par tag + digest), voir [CLAUDE-CODE.md](CLAUDE-CODE.md) |
+| `scripts/pin-digests.sh` | Releve ou controle les digests des images du compose |
+| `scripts/n8n-api.sh` | API publique de n8n pour Claude Code et les scripts (cle lue dans `.env`, jamais affichee ; credentials Postgres `app_rw` / `app_ro`), voir [CLAUDE-CODE.md](CLAUDE-CODE.md) |
 | `scripts/lib.sh` | Fonctions communes (sourcees par les autres scripts) |
 | `scripts/selftest-install.sh` | Verifie le kit : se lance **depuis le kit** (`~/spark/spark-kit/deploy/scripts/selftest-install.sh`), la copie dans `infra/scripts/` s'arrete avec un message qui renvoie au kit |
 
@@ -186,7 +186,7 @@ Le `compose.yml` est commente ; l'essentiel :
 - **`mem_limit` sur chaque service**, chacun par une variable du `.env` (`N8N_MEM_LIMIT` 1g, `PG_MEM_LIMIT` 512m, `CADDY_MEM_LIMIT` 128m, `CLOUDFLARED_MEM_LIMIT` 128m) : sans plafond, une rafale d'imports pousse un service a evincer les autres. D'ou la VM Colima a 3 Go (4 si la stack est chargee). Le tas Node de n8n est borne sous son plafond (`N8N_HEAP_MB + N8N_RUNNERS_HEAP_MB + ~200 Mio <= N8N_MEM_LIMIT`, soit `608 + 192 + 200 = 1000 Mio` sous `1g` par defaut)
 - **n8n** : module `insights` desactive, retention des executions a 7 jours / 150 000, task runner interne par defaut, `N8N_PROXY_HOPS=2` (Cloudflare → cloudflared → Caddy). `docker compose logs n8n` affiche au demarrage **trois lignes attendues** : `DeprecationWarning: Calling client.query() ... pg@9.0` (pilote PostgreSQL embarque), `Failed to start Python task runner in internal mode. because Python 3 is missing` (l'image n8n n'embarque pas Python : le **node Code en Python n'existe qu'avec le sidecar**, profil `runners`, option bancee dans [`UPGRADES.md`](UPGRADES.md) ; en mode interne, JavaScript seulement) et `N8N_RUNNERS_MODE -> Internal task runner mode is deprecated` (le mode externe est ce meme profil). Toute autre ligne `deprecation` est a lire
 - **Healthcheck sur chaque service** (`/healthz/readiness` pour n8n : `/healthz` ment quand la base est morte) ; `docker compose ps` affiche `(healthy)` apres 2 minutes au plus
-- Le MCP n8n n'est **pas** dans le compose — il est lance a la demande par Claude Code via `infra/scripts/mcp-n8n.sh` (voir [CLAUDE-CODE.md](CLAUDE-CODE.md)). Ca economise ~512 Mo de RAM permanente
+- Claude Code pilote n8n par `infra/scripts/n8n-api.sh` (API publique de n8n, cle lue dans `.env`) : aucun conteneur supplementaire (voir [CLAUDE-CODE.md](CLAUDE-CODE.md))
 - Le repertoire `config/caddy/` est monte en entier : on peut remplacer le Caddyfile, poser un fichier dans `sites.d/` ou le drapeau `MAINTENANCE` puis `caddy reload`, sans redemarrer le conteneur. Les en-tetes de securite, et le journal d'acces sont dans le Caddyfile du kit : rien a poser ; un `Host` inconnu recoit `404`
 
 ---

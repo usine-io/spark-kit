@@ -72,7 +72,7 @@ Spark se lit comme **3 briques empilables** : une solution technique qui tourne 
 |----------|-------|-----------|---------|
 | **A — Bac a sable** | **[INSTALL.md](INSTALL.md)** | Mac Mini (macOS + Colima) : prototyper, former, tester. Docker tourne dans une VM : latence elevee, s'effondre sous charge. | Homebrew, Colima, LaunchAgents, etapes 1→4, depannage |
 | **B — Production** | **[INSTALL-LINUX.md](INSTALL-LINUX.md)** | Serveur Linux / VPS (Debian 12+, Ubuntu 22.04+) : Docker natif, systemd, sauvegardes planifiees et testees. | Docker CE, systemd, sauvegarde + test de restauration, etapes 1→7, depannage |
-| — | **[CLAUDE-CODE.md](CLAUDE-CODE.md)** | Tous | Configurer Claude Code (skills, MCP n8n, smoke test) |
+| — | **[CLAUDE-CODE.md](CLAUDE-CODE.md)** | Tous | Configurer Claude Code (skills, `n8n-api.sh`, smoke test) |
 
 > Les deux parcours copient les **memes fichiers** depuis [`deploy/`](deploy/) (compose, Caddyfile, init Postgres, gabarit `.env`, scripts) : une seule source, deux facons de l'heberger. La suite (CLAUDE-CODE.md) est commune.
 
@@ -102,7 +102,7 @@ Spark implique 4 roles. Dans une petite structure, une seule personne peut cumul
 |------|--------------|-----------------|
 | **Admin / infra** | Installe le serveur, Docker, le tunnel. Gere le `.env` et les sauvegardes. | Terminal, `docker compose`, `deploy/` du kit, `infra/` du site |
 | **Gestionnaire de credentials** | Configure les connexions aux logiciels metier (API keys, OAuth2) dans le coffre-fort n8n. | `<prefix>-n8n.<domain>` > Settings > Credentials |
-| **Builder** | Concoit et construit les POCs avec Claude Code : tables, workflows, pages HTML. | Claude Code + MCP, n8n, Postgres (`spark_owner`), repo Git |
+| **Builder** | Concoit et construit les POCs avec Claude Code : tables, workflows, pages HTML. | Claude Code + `n8n-api.sh`, n8n, Postgres (`spark_owner`), repo Git |
 | **Utilisateur final** | Utilise les outils construits : formulaires, dashboards, ecrans metier. | `<prefix>-app.<domain>` uniquement |
 
 L'utilisateur final ne va **jamais** sur `-n8n`. S'il a besoin de quelque chose, il le demande — le builder le construit.
@@ -218,7 +218,7 @@ $SPARK_HOME/                          ← dossier de travail sur le serveur
 │       ├── config/caddy/             Caddyfile (snippets securite, maintenance, 404) + sites.d/
 │       ├── config/postgres/          init-db.sh
 │       ├── scripts/                  init-env, check-env, backup, restore-test, restore-n8n, n8n-releve,
-│       │                             tunnel-config, cloudflared-host-guard, pin-digests, selftest-install, mcp-n8n
+│       │                             tunnel-config, cloudflared-host-guard, pin-digests, selftest-install, n8n-api
 │       ├── linux/systemd/            units et timers (compose, backup, restore-test ; cloudflared en variante hote)
 │       └── macos/launchd/            plists (Colima ; cloudflared en variante hote)
 ├── templates/                        ← clone de spark-kit/templates (read-only)
@@ -234,7 +234,7 @@ $SPARK_HOME/                          ← dossier de travail sur le serveur
 │   ├── env.example                   copie de deploy/env.example
 │   ├── compose.runners.yml           copie de deploy/compose.runners.yml
 │   ├── config/                       copie de deploy/config (caddy/, postgres/) + drapeau caddy/MAINTENANCE
-│   ├── scripts/                      copie de deploy/scripts (dont mcp-n8n.sh)
+│   ├── scripts/                      copie de deploy/scripts (dont n8n-api.sh)
 │   ├── apps/
 │   ├── logs/
 │   └── backups/                      dumps, tars, secrets chiffres, LAST_OK, RESTORE_TEST_OK
