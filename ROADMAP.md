@@ -127,11 +127,11 @@ Pipeline consultant/agent pour transformer une decouverte client en livrable :
 - `templates/prd-template.md` — gabarit PRD POC
 - `templates/poc-from-prd.md` — du PRD → playbooks → implementation (bloque par chantier A)
 
-### Chantier C — Outillage Claude (skills + MCP)
+### Chantier C — Outillage Claude (skills + API n8n)
 
 **Skills** (reference API) : 7 skills n8n (la skill NocoDB n'a plus d'objet depuis le lot 3).
 
-**Outillage live** : MCP `n8n-mcp` embarque dans le docker-compose de chaque site .
+**Outillage live** : `infra/scripts/n8n-api.sh` (API publique de n8n, sur le serveur). Le MCP n8n est retire du kit. A venir : script de creation du dossier projet client (`CLAUDE.md` du site, skills, outillage) dans le depot `templates`.
 
 ### Priorite
 

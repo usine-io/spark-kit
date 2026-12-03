@@ -406,6 +406,16 @@ if [ "$up" -eq 1 ]; then
   case "$(probe app /apps/selftest-app/)" in *marqueur-selftest-app*) ok "-app /apps/<app>/ (ancienne forme) toujours servi" ;; *) fail "-app /apps/selftest-app/ n'est plus servi" ;; esac
   case "$(probe app /webhook/)" in *marqueur-masque*) fail "-app /webhook/ servi par un dossier d'app : n8n masque" ;; *) ok "-app /webhook/ reste a n8n meme avec un dossier apps/webhook" ;; esac
   rm -rf "$INFRA/apps/selftest-app" "$INFRA/apps/webhook"
+  # n8n-api.sh : aide, refus sans cle, appel reel via Caddy (cle fausse -> 401) sans que la cle sorte.
+  if "$INFRA/scripts/n8n-api.sh" --help >/dev/null 2>&1; then ok "n8n-api.sh --help -> code 0"; else fail "n8n-api.sh --help"; fi
+  rc=0; out="$(N8N_API_KEY= "$INFRA/scripts/n8n-api.sh" workflows 2>&1)" || rc=$?
+  case "$rc:$out" in 2:*N8N_API_KEY*) ok "n8n-api.sh sans cle -> code 2 (N8N_API_KEY absente)" ;; *) fail "n8n-api.sh sans cle : code $rc, « $out »" ;; esac
+  rc=0; out="$(N8N_API_KEY=cle-selftest-factice SPARK_HOST_HTTP_PORT="$PORT" "$INFRA/scripts/n8n-api.sh" get 'workflows?limit=1' 2>&1)" || rc=$?
+  case "$rc:$out" in
+    *cle-selftest-factice*) fail "n8n-api.sh : la cle apparait dans la sortie" ;;
+    1:*"ERREUR HTTP 401"*) ok "n8n-api.sh joint l'API n8n via Caddy (cle factice -> 401), cle jamais affichee" ;;
+    *) fail "n8n-api.sh cle factice : code $rc, « ${out:0:120} »" ;;
+  esac
   # X-Frame-Options : par vhost sur les reponses normales (pose avec `>`, apres la reponse de l'amont :
   # sur -app, `/` passe par n8n), DENY sur TOUTE reponse d'erreur (snippet erreurs, attrape-tout).
   xfo_n8n="$(xfo_of "$(headers_of n8n /)")"; xfo_app="$(xfo_of "$(headers_of app /)")"

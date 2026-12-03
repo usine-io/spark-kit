@@ -2,6 +2,17 @@
 
 Une entree par lot de mise a jour. Les versions d'images sont celles de `deploy/compose.yml` (tag + digest).
 
+## Hors lot — Retrait du MCP n8n, `n8n-api.sh`
+
+**Retire**
+
+- `deploy/scripts/mcp-n8n.sh` (serveur MCP n8n lance par `docker run`) et la configuration `.mcp.json` de `CLAUDE-CODE.md` : une image tierce, un conteneur et une configuration locale de moins. `pin-digests.sh` ne controle plus que le compose.
+
+**Ajoute**
+
+- `deploy/scripts/n8n-api.sh` : API publique de n8n depuis le serveur (`get`, `post`, `put`, `patch`, `delete`, `workflows`), cle `N8N_API_KEY` lue dans `.env` et passee par un fichier d'en-tete en 600 (jamais sur la sortie ni dans la liste des processus), appel local via Caddy ; `credential-postgres <nom> app_rw|app_ro` cree l'identifiant Postgres vers la base `spark` avec le mot de passe du `.env`, sans l'afficher, et ne cree pas de doublon.
+- `CLAUDE-CODE.md` : section « Piloter n8n » (sur le serveur ou a distance par `ssh`), credentials Postgres par `n8n-api.sh`.
+
 ## Hors lot — Noms d'hote reglables, apps a la racine
 
 **Ajoute**

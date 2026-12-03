@@ -205,8 +205,8 @@ Ce que ces copies posent :
 | `scripts/n8n-releve.sh`, `scripts/restore-n8n.sh` | Releve avant/apres d'une montee de version n8n et restauration de la base + du volume n8n depuis un jeu de sauvegarde (retour arriere), voir [`UPGRADES.md`](UPGRADES.md) |
 | `scripts/check-env.sh` | Verifie, par nom et sans afficher de valeur, que les variables obligatoires du `.env` sont renseignees (etapes 2.3 et 7) ; ne regarde que le fichier, jamais l'environnement du shell |
 | `scripts/backup.sh`, `scripts/restore-test.sh` | Sauvegarde et test de restauration (etape 3.b), un seul exemplaire de chacun a la fois (verrou) |
-| `scripts/pin-digests.sh` | Releve ou controle les digests des images (compose et `mcp-n8n.sh`) |
-| `scripts/mcp-n8n.sh` | Lance le serveur MCP n8n a la demande pour Claude Code (image figee par tag + digest), voir [CLAUDE-CODE.md](CLAUDE-CODE.md) |
+| `scripts/pin-digests.sh` | Releve ou controle les digests des images du compose |
+| `scripts/n8n-api.sh` | API publique de n8n pour Claude Code et les scripts (cle lue dans `.env`, jamais affichee ; credentials Postgres `app_rw` / `app_ro`), voir [CLAUDE-CODE.md](CLAUDE-CODE.md) |
 | `scripts/lib.sh` | Fonctions communes (sourcees par les autres scripts) |
 | `scripts/selftest-install.sh` | Verifie le kit : se lance **depuis le kit** (`~/spark-kit/deploy/scripts/selftest-install.sh`), la copie dans `~/infra/scripts/` s'arrete avec un message qui renvoie au kit |
 
