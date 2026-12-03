@@ -2,6 +2,12 @@
 
 Une entree par lot de mise a jour. Les versions d'images sont celles de `deploy/compose.yml` (tag + digest).
 
+## Hors lot — Diagnostic d'enrolement d'un Mac
+
+**Ajoute**
+
+- `deploy/macos/enrolement/enrol-check.sh` : ou en est un Mac Spark, en lecture seule, lance depuis l'orchestrateur (`enrol-check.sh <cible ssh>`, le script s'envoie par `ssh … bash -s`) ou sur le Mac (`--local`). Controles : SSH par cle et mot de passe refuse, veille, redemarrage apres coupure, FileVault et ouverture de session automatique selon le profil (`--profil disponibilite|confidentialite`), pare-feu, Tailscale, Homebrew et outils, Colima et son LaunchAgent, stack (conteneurs sains, tunnel `/ready`), age des sauvegardes et du test de restauration, hygiene (`cert.pem`, cle privee age, Claude Code present). Etats `OK` / `KO` / `ATTENTE` / `INFO`, `--json`, code 1 s'il y a un KO, 2 si la cible est injoignable. Aucun sudo, aucun secret lu ; compatible bash 3.2.
+
 ## Hors lot — Retrait du MCP n8n, `n8n-api.sh`
 
 **Retire**
