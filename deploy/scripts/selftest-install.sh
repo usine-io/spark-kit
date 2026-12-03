@@ -89,7 +89,7 @@ cp "$KIT_DIR"/deploy/scripts/*.sh "$INFRA/scripts/"
 chmod +x "$INFRA"/scripts/*.sh
 "$INFRA/scripts/init-env.sh" --prefix "$PREFIX" --domain "$DOMAIN" --port "$PORT" "$INFRA/.env" >/dev/null
 # Un bind mount vers un fichier absent fait creer un REPERTOIRE vide par Docker : test -f, pas -e.
-for f in compose.yml compose.runners.yml env.example .env config/postgres/init-db.sh config/caddy/Caddyfile config/caddy/sites.d/.keep; do
+for f in compose.yml compose.runners.yml env.example .env config/postgres/init-db.sh config/caddy/Caddyfile config/caddy/sites.d/.keep config/caddy/app.d/.keep; do
   if [ -f "$INFRA/$f" ]; then ok "$f present"; else fail "$f absent"; fi
 done
 if [ -d "$INFRA/apps" ]; then ok "apps/ present"; else fail "apps/ absent"; fi
@@ -157,6 +157,10 @@ if out="$(caddy_validate)"; then ok "Caddyfile valide, sites.d/ vide"; else fail
 # Un vhost de site, ecrit comme le guide le demande : il importe les deux snippets du kit.
 printf 'http://%s-selftest.%s {\n\timport maintenance\n\timport securite\n\trespond "selftest" 200\n}\n' "$PREFIX" "$DOMAIN" > "$INFRA/config/caddy/sites.d/selftest.caddy"
 if out="$(caddy_validate)"; then ok "Caddyfile valide, un fichier dans sites.d/ (import des snippets)"; else fail "Caddyfile (sites.d/selftest.caddy) : $out"; fi
+# Une regle de site sur l'hote apps (app.d/) : page d'accueil. Retiree ensuite, rejouee avec --up.
+printf '@racine path /\nredir @racine /selftest-app/ 302\n' > "$INFRA/config/caddy/app.d/selftest.caddy"
+if out="$(caddy_validate)"; then ok "Caddyfile valide, un fichier dans app.d/ (page d'accueil de l'hote apps)"; else fail "Caddyfile (app.d/selftest.caddy) : $out"; fi
+rm -f "$INFRA/config/caddy/app.d/selftest.caddy"
 # Format caddy fmt : seul le diff compte (le code de sortie varie selon la version).
 fmt_diff="$(docker run --rm -v "$INFRA/config/caddy:/etc/caddy:ro" "$caddy_image" caddy fmt --diff /etc/caddy/Caddyfile 2>&1 | grep -E '^[+-]' || true)"
 if [ -z "$fmt_diff" ]; then ok "Caddyfile au format caddy fmt"; else fail "Caddyfile pas au format caddy fmt :"; printf '%s\n' "$fmt_diff" | head -5 >&2; fi
@@ -405,6 +409,21 @@ if [ "$up" -eq 1 ]; then
   case "$code_redir" in 301|302|307|308) ok "-app /<app> -> $code_redir vers /<app>/" ;; *) fail "-app /selftest-app -> $code_redir, attendu une redirection" ;; esac
   case "$(probe app /apps/selftest-app/)" in *marqueur-selftest-app*) ok "-app /apps/<app>/ (ancienne forme) toujours servi" ;; *) fail "-app /apps/selftest-app/ n'est plus servi" ;; esac
   case "$(probe app /webhook/)" in *marqueur-masque*) fail "-app /webhook/ servi par un dossier d'app : n8n masque" ;; *) ok "-app /webhook/ reste a n8n meme avec un dossier apps/webhook" ;; esac
+  # Hote apps restreint : ni l'editeur ni son API ; webhooks, formulaires, /static et sondes restent a n8n.
+  c_root="$(code_of app /)"; c_rest="$(code_of app /rest/settings)"; c_assets="$(code_of app /assets/index.js)"
+  if [ "$c_root" = 404 ] && [ "$c_rest" = 404 ] && [ "$c_assets" = 404 ]; then ok "-app : / /rest/ /assets/ -> 404 (l'editeur n8n reste sur -n8n)"; else fail "-app : / -> $c_root, /rest/settings -> $c_rest, /assets/ -> $c_assets (attendu 404)"; fi
+  case "$(probe app /webhook/selftest-inexistant)" in *webhook*) ok "-app /webhook/<inconnu> repond par n8n" ;; *) fail "-app /webhook/<inconnu> ne passe pas par n8n" ;; esac
+  case "$(probe app /healthz/readiness)" in *'"status":"ok"'*) ok "-app /healthz/readiness repond par n8n" ;; *) fail "-app /healthz/readiness" ;; esac
+  c_static="$(code_of app /static/n8n-logo.png)"
+  if [ "$c_static" = 200 ]; then ok "-app /static/n8n-logo.png -> 200 (logo des formulaires)"; else fail "-app /static/n8n-logo.png -> $c_static"; fi
+  # app.d/ : page d'accueil du site, prise en compte au reload, seule la racine exacte redirigee.
+  printf '@racine path /\nredir @racine /selftest-app/ 302\n' > "$INFRA/config/caddy/app.d/selftest.caddy"
+  spark_compose -p "$PROJECT" exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
+  loc="$(curl -s -m 10 -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $PREFIX-app.$DOMAIN" "http://127.0.0.1:$PORT/" 2>/dev/null || true)"
+  c_sub="$(code_of app /selftest-app/)"
+  case "$loc:$c_sub" in "302 "*"/selftest-app/:200") ok "app.d : / -> 302 vers /selftest-app/, /selftest-app/ inchange" ;; *) fail "app.d : / -> « $loc », /selftest-app/ -> $c_sub" ;; esac
+  rm -f "$INFRA/config/caddy/app.d/selftest.caddy"
+  spark_compose -p "$PROJECT" exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
   rm -rf "$INFRA/apps/selftest-app" "$INFRA/apps/webhook"
   # n8n-api.sh : aide, refus sans cle, appel reel via Caddy (cle fausse -> 401) sans que la cle sorte.
   if "$INFRA/scripts/n8n-api.sh" --help >/dev/null 2>&1; then ok "n8n-api.sh --help -> code 0"; else fail "n8n-api.sh --help"; fi
@@ -418,7 +437,7 @@ if [ "$up" -eq 1 ]; then
   esac
   # X-Frame-Options : par vhost sur les reponses normales (pose avec `>`, apres la reponse de l'amont :
   # sur -app, `/` passe par n8n), DENY sur TOUTE reponse d'erreur (snippet erreurs, attrape-tout).
-  xfo_n8n="$(xfo_of "$(headers_of n8n /)")"; xfo_app="$(xfo_of "$(headers_of app /)")"
+  xfo_n8n="$(xfo_of "$(headers_of n8n /)")"; xfo_app="$(xfo_of "$(headers_of app /healthz)")"
   if [ "$xfo_n8n" = "DENY" ] && [ "$xfo_app" = "SAMEORIGIN" ]; then ok "X-Frame-Options : DENY sur -n8n, SAMEORIGIN sur -app"; else fail "X-Frame-Options : -n8n « $xfo_n8n », -app « $xfo_app »"; fi
   xfo_unknown="$(xfo_of "$h_unknown")"; xfo_app404="$(xfo_of "$h_app404")"
   if [ "$xfo_unknown" = "DENY" ] && [ "$xfo_app404" = "DENY" ]; then ok "X-Frame-Options : DENY sur les deux reponses 404 (attrape-tout, file_server)"; else fail "X-Frame-Options sur les erreurs : attrape-tout « $xfo_unknown », file_server « $xfo_app404 » (attendu DENY)"; fi
