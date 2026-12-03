@@ -408,7 +408,7 @@ if [ "$up" -eq 1 ]; then
   rm -rf "$INFRA/apps/selftest-app" "$INFRA/apps/webhook"
   # n8n-api.sh : aide, refus sans cle, appel reel via Caddy (cle fausse -> 401) sans que la cle sorte.
   if "$INFRA/scripts/n8n-api.sh" --help >/dev/null 2>&1; then ok "n8n-api.sh --help -> code 0"; else fail "n8n-api.sh --help"; fi
-  rc=0; out="$(N8N_API_KEY= "$INFRA/scripts/n8n-api.sh" workflows 2>&1)" || rc=$?
+  rc=0; out="$(N8N_API_KEY='' "$INFRA/scripts/n8n-api.sh" workflows 2>&1)" || rc=$?
   case "$rc:$out" in 2:*N8N_API_KEY*) ok "n8n-api.sh sans cle -> code 2 (N8N_API_KEY absente)" ;; *) fail "n8n-api.sh sans cle : code $rc, « $out »" ;; esac
   rc=0; out="$(N8N_API_KEY=cle-selftest-factice SPARK_HOST_HTTP_PORT="$PORT" "$INFRA/scripts/n8n-api.sh" get 'workflows?limit=1' 2>&1)" || rc=$?
   case "$rc:$out" in
