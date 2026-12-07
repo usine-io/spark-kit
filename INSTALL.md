@@ -136,6 +136,7 @@ Ce que ces copies posent :
 | `config/postgres/init-db.sh` | Cree les bases (`n8n`, `spark`) et les roles (`n8n`, `spark_owner`, `app_rw`, `app_ro`) au premier demarrage |
 | `config/caddy/Caddyfile` | Reverse proxy interne (3 vhosts), pas de TLS (Cloudflare s'en charge) ; en-tetes de securite, journal d'acces, page de maintenance (`config/caddy/MAINTENANCE`), `404` pour tout `Host` inconnu |
 | `config/caddy/sites.d/` | Vhosts additionnels du site, un fichier `.caddy` par vhost (vide au depart), qui importent `maintenance` et `securite` |
+| `config/caddy/app.d/` | Regles du site sur l'hote apps (page d'accueil `/`, controle d'acces), un fichier `.caddy` par regle, vide au depart. L'hote apps ne sert que les apps (`/<app>/`), les webhooks et formulaires n8n et `/static/` : tout le reste, `/` compris, repond `404` sauf regle de `app.d/` |
 | `scripts/init-env.sh` | Cree le `.env` avec des secrets URL-safe (`--sync` : complete un `.env` existant) |
 | `scripts/tunnel-config.sh` | Ecrit la configuration cloudflared du site depuis le `.env` (etape 4) |
 | `scripts/n8n-releve.sh`, `scripts/restore-n8n.sh` | Releve avant/apres et retour arriere d'une montee de version n8n ([`UPGRADES.md`](UPGRADES.md)) |
@@ -150,7 +151,7 @@ Verifier que chaque fichier monte par le compose existe bien (un fichier absent 
 
 ```bash
 cd ~/spark/infra
-for f in compose.yml compose.runners.yml env.example config/postgres/init-db.sh config/caddy/Caddyfile config/caddy/sites.d/.keep; do
+for f in compose.yml compose.runners.yml env.example config/postgres/init-db.sh config/caddy/Caddyfile config/caddy/sites.d/.keep config/caddy/app.d/.keep; do
   [ -f "$f" ] && echo "OK   $f" || echo "FAIL $f"
 done
 ```
@@ -455,7 +456,7 @@ diff -ru ~/spark/infra/scripts ~/spark/spark-kit/deploy/scripts
 ~/spark/infra/scripts/pin-digests.sh --check ~/spark/infra/compose.yml
 ```
 
-Les seules differences attendues sont celles que le site a faites lui-meme (fichiers `sites.d/`, drapeau `MAINTENANCE`) ; les scripts ne se modifient pas sur le site : `diff -ru` sur `scripts/` doit etre vide apres recopie (`cp ~/spark/spark-kit/deploy/scripts/*.sh ~/spark/infra/scripts/ && chmod +x ~/spark/infra/scripts/*.sh`) ; un `.env` qui n'a pas une variable nouvelle se complete par `~/spark/infra/scripts/init-env.sh --sync ~/spark/infra/.env`. Un changement de tag d'image est une **montee de version** : suivre la fiche d'[`UPGRADES.md`](UPGRADES.md) (sur un Mac, sans le drapeau `/opt/spark/MAINTENANCE`, seulement `config/caddy/MAINTENANCE`). Pour verifier le kit lui-meme avant de l'appliquer : `~/spark/spark-kit/deploy/scripts/selftest-install.sh --up` (projet separe `spark-selftest`, port 18090, detruit a la fin).
+Les seules differences attendues sont celles que le site a faites lui-meme (fichiers `sites.d/` et `app.d/`, drapeau `MAINTENANCE`) ; les scripts ne se modifient pas sur le site : `diff -ru` sur `scripts/` doit etre vide apres recopie (`cp ~/spark/spark-kit/deploy/scripts/*.sh ~/spark/infra/scripts/ && chmod +x ~/spark/infra/scripts/*.sh`) ; un `.env` qui n'a pas une variable nouvelle se complete par `~/spark/infra/scripts/init-env.sh --sync ~/spark/infra/.env`. Un changement de tag d'image est une **montee de version** : suivre la fiche d'[`UPGRADES.md`](UPGRADES.md) (sur un Mac, sans le drapeau `/opt/spark/MAINTENANCE`, seulement `config/caddy/MAINTENANCE`). Pour verifier le kit lui-meme avant de l'appliquer : `~/spark/spark-kit/deploy/scripts/selftest-install.sh --up` (projet separe `spark-selftest`, port 18090, detruit a la fin).
 
 > **Site installe avec un kit anterieur** (fichiers recopies a la main, base metier hors du kit) : ne pas appliquer ce guide par-dessus. La transition est un lot a part ; le site garde son compose en attendant.
 

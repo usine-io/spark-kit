@@ -2,6 +2,17 @@
 
 Une entree par lot de mise a jour. Les versions d'images sont celles de `deploy/compose.yml` (tag + digest).
 
+## Hors lot — Hote apps restreint, `app.d/`
+
+**Change**
+
+- L'hote apps (`SPARK_APP_HOST`) ne sert plus que les apps (`/<app>/`, ancienne forme `/apps/<app>/`), les webhooks et formulaires n8n (`/webhook*`, `/form*`, `/mcp*`, `/static/` pour le logo des formulaires) et les sondes (`/healthz`). Tout le reste repond `404` avec les en-tetes du kit : avant, `/` et `/rest/` y servaient l'editeur n8n et son API interne, qui restent sur l'hote n8n.
+
+**Ajoute**
+
+- `config/caddy/app.d/` : regles propres au site sur l'hote apps, un fichier `*.caddy` par regle, importees dans le bloc de l'hote (page d'accueil `@racine path /` + `redir @racine /<app>/ 302`, plus tard un controle d'acces). Vide a l'installation (`.keep`).
+- `selftest-install.sh` : `caddy validate` avec un fichier dans `app.d/` ; avec `--up`, `/`, `/rest/settings` et `/assets/` en 404 sur l'hote apps, webhook, `/healthz/readiness` et `/static/` toujours servis par n8n, page d'accueil d'`app.d/` prise en compte au `reload` (seule la racine exacte redirigee).
+
 ## Hors lot — Diagnostic d'enrolement d'un Mac
 
 **Ajoute**

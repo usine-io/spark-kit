@@ -108,11 +108,18 @@ http://{$SPARK_APP_HOST} {
 	import maintenance
 	import securite
 	header >X-Frame-Options "SAMEORIGIN"
+	# Regles propres au site sur l'hote apps (page d'accueil, controle d'acces...) : un fichier
+	# *.caddy par regle dans app.d/, importe ici. Exemple de page d'accueil :
+	#   @racine path /
+	#   redir @racine /portail/ 302
+	# Repertoire vide (seul .keep) : rien n'est importe, avertissement « No files matching » attendu.
+	import /etc/caddy/app.d/*.caddy
 	# Apps metier a la racine : /<app>/ sert infra/apps/<app>/ (fichiers statiques ; /<app> est
 	# redirige vers /<app>/ par file_server). Les chemins de n8n restent a n8n meme si un dossier
-	# d'app porte le meme nom : webhook*, form*, mcp*, rest, healthz.
+	# d'app porte le meme nom.
+	@n8n path /webhook/* /webhook-test/* /webhook-waiting/* /form/* /form-test/* /form-waiting/* /mcp/* /mcp-test/* /static/* /healthz /healthz/*
 	@app {
-		not path /webhook/* /webhook-test/* /webhook-waiting/* /form/* /form-test/* /form-waiting/* /mcp/* /mcp-test/* /rest/* /healthz /healthz/*
+		not path /webhook/* /webhook-test/* /webhook-waiting/* /form/* /form-test/* /form-waiting/* /mcp/* /mcp-test/* /static/* /rest/* /healthz /healthz/*
 		file {
 			root /srv/apps
 			try_files {path} {path}/
@@ -127,8 +134,13 @@ http://{$SPARK_APP_HOST} {
 		root * /srv/apps
 		file_server
 	}
-	handle {
+	# n8n sur l'hote apps : seulement webhooks, formulaires (et leur logo /static/), MCP des
+	# workflows, sondes. L'editeur, son API interne (/rest) et ses fichiers restent sur l'hote n8n.
+	handle @n8n {
 		import proxy_n8n
+	}
+	handle {
+		error 404
 	}
 }
 
